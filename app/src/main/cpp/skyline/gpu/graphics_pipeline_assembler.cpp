@@ -5,6 +5,7 @@
 #include <fstream>
 #include <filesystem>
 #include <gpu.h>
+#include <common/trace.h>
 #include "graphics_pipeline_assembler.h"
 #include "trait_manager.h"
 
