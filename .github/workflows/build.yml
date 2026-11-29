@@ -2,6 +2,10 @@
 name: Build
 
 on:
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths: ['.github/workflows/build.yml']
   push: 
     branches: [ master ]
 
@@ -46,3 +50,11 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: "ccache"
           CCACHE_COMPILERCHECK: "string:${{ env.NDK_VERSION }}" # Use NDK version instead of compiler timestamp
         run: ./gradlew --no-daemon --stacktrace --build-cache --parallel --configure-on-demand assembleMainlineRelease
+
+      - name: Upload installable Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Strato-ARM64-Release
+          path: app/build/outputs/apk/mainline/release/*.apk
+          if-no-files-found: error
+          retention-days: 3
