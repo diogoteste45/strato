@@ -75,15 +75,15 @@ object KeyReader {
                         val value = pair[1].trim()
                         when (keyType) {
                             KeyType.Title -> {
-                                if (key.length != 32 && !isHexString(key))
+                                if (key.length != 32 || !isHexString(key))
                                     return@useLines false
-                                if (value.length != 32 && !isHexString(value))
+                                if (value.length != 32 || !isHexString(value))
                                     return@useLines false
                             }
                             KeyType.Prod -> {
                                 if (!key.contains("_"))
                                     return@useLines false
-                                if (!isHexString(value))
+                                if (value.isEmpty() || value.length % 2 != 0 || !isHexString(value))
                                     return@useLines false
                             }
                         }

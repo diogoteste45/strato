@@ -5,6 +5,14 @@
 #include "key_store.h"
 
 namespace skyline::crypto {
+    namespace {
+        bool IsHex(std::string_view value, size_t expectedSize) {
+            return value.size() == expectedSize && std::all_of(value.begin(), value.end(), [](char c) {
+                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            });
+        }
+    }
+
     KeyStore::KeyStore(const std::string &rootPath) {
         vfs::OsFileSystem root(rootPath);
         if (root.FileExists("title.keys"))
@@ -33,6 +41,8 @@ namespace skyline::crypto {
     }
 
     void KeyStore::PopulateTitleKeys(std::string_view keyName, std::string_view value) {
+        if (!IsHex(keyName, 32) || !IsHex(value, 32))
+            return;
         Key128 key{util::HexStringToArray<16>(keyName)};
         Key128 valueArray{util::HexStringToArray<16>(value)};
         titleKeys.emplace(key, valueArray);
@@ -47,6 +57,8 @@ namespace skyline::crypto {
         {
             auto it{key256Names.find(keyName)};
             if (it != key256Names.end()) {
+                if (!IsHex(value, 64))
+                    return;
                 it->second = headerKey = util::HexStringToArray<32>(value);
                 return;
             }
@@ -55,7 +67,12 @@ namespace skyline::crypto {
         if (keyName.size() > 2) {
             auto it{indexedKey128Names.find(keyName.substr(0, keyName.size() - 2))};
             if (it != indexedKey128Names.end()) {
-                size_t index{std::stoul(std::string(keyName.substr(it->first.size())), nullptr, 16)};
+                auto suffix{keyName.substr(it->first.size())};
+                if (!IsHex(suffix, 2) || !IsHex(value, 32))
+                    return;
+                size_t index{std::stoul(std::string(suffix), nullptr, 16)};
+                if (index >= it->second.size())
+                    return;
                 it->second[index] = util::HexStringToArray<16>(value);
             }
         }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <android/log.h>
 #include "skyline/crypto/key_store.h"
 #include "skyline/vfs/nca.h"
 #include "skyline/vfs/os_backing.h"
@@ -17,9 +18,9 @@ extern "C" JNIEXPORT jint JNICALL Java_org_stratoemu_strato_loader_RomFile_popul
 
     skyline::loader::RomFormat format{static_cast<skyline::loader::RomFormat>(jformat)};
 
-    auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, appFilesPathJstring))};
-    std::unique_ptr<skyline::loader::Loader> loader;
     try {
+        auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, appFilesPathJstring))};
+        std::unique_ptr<skyline::loader::Loader> loader;
         auto backing{std::make_shared<skyline::vfs::OsBacking>(fd)};
 
         switch (format) {
@@ -41,11 +42,6 @@ extern "C" JNIEXPORT jint JNICALL Java_org_stratoemu_strato_loader_RomFile_popul
             default:
                 return static_cast<jint>(skyline::loader::LoaderResult::ParsingError);
         }
-    } catch (const skyline::loader::loader_exception &e) {
-        return static_cast<jint>(e.error);
-    } catch (const std::exception &e) {
-        return static_cast<jint>(skyline::loader::LoaderResult::ParsingError);
-    }
 
     jclass clazz{env->GetObjectClass(thiz)};
     jfieldID applicationNameField{env->GetFieldID(clazz, "applicationName", "Ljava/lang/String;")};
@@ -70,7 +66,13 @@ extern "C" JNIEXPORT jint JNICALL Java_org_stratoemu_strato_loader_RomFile_popul
         env->SetObjectField(thiz, rawIconField, iconByteArray);
     }
 
-    return static_cast<jint>(skyline::loader::LoaderResult::Success);
+        return static_cast<jint>(skyline::loader::LoaderResult::Success);
+    } catch (const skyline::loader::loader_exception &e) {
+        return static_cast<jint>(e.error);
+    } catch (const std::exception &) {
+        __android_log_write(ANDROID_LOG_ERROR, "StratoRomScan", "Native metadata or key parsing failed");
+        return static_cast<jint>(skyline::loader::LoaderResult::ParsingError);
+    }
 }
 
 extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImportPreference_fetchFirmwareVersion(JNIEnv *env, jobject thiz, jstring systemArchivesPathJstring, jstring keysPathJstring) {
