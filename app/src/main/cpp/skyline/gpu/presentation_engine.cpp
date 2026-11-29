@@ -4,6 +4,7 @@
 #include <android/native_window_jni.h>
 #include <android/choreographer.h>
 #include <common/settings.h>
+#include <common/trace.h>
 #include <common/signal.h>
 #include <jvm.h>
 #include <gpu.h>
@@ -148,9 +149,9 @@ namespace skyline::gpu {
             TRACE_EVENT("gpu", "PresentTextureCopy");
             texture->SynchronizeHost();
             nextImageTexture->CopyFrom(texture, *acquireSemaphore, *presentSemaphore, swapchainFormat, vk::ImageSubresourceRange{
-            .aspectMask = vk::ImageAspectFlagBits::eColor,
-            .levelCount = 1,
-            .layerCount = 1,
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .levelCount = 1,
+                .layerCount = 1,
             });
         }
 
