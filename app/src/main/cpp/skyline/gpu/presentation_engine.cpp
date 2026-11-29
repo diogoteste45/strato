@@ -105,7 +105,8 @@ namespace skyline::gpu {
         std::scoped_lock textureLock(*frame.textureView);
 
         auto texture{frame.textureView->texture};
-        if (frame.textureView->format != swapchainFormat || texture->dimensions != swapchainExtent)
+        const bool recreateSwapchain{!vkSwapchain || frame.textureView->format != swapchainFormat || texture->dimensions != swapchainExtent};
+        if (recreateSwapchain)
             UpdateSwapchain(frame.textureView->format, texture->dimensions);
 
         int result;
@@ -121,9 +122,11 @@ namespace skyline::gpu {
             windowScalingMode = frame.scalingMode;
         }
 
-        if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(frame.transform))))
-            throw exception("Setting the buffer transform to '{}' failed with {}", ToString(frame.transform), result);
-        windowTransform = frame.transform;
+        if (recreateSwapchain || frame.transform != windowTransform) {
+            if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(frame.transform))))
+                throw exception("Setting the buffer transform to '{}' failed with {}", ToString(frame.transform), result);
+            windowTransform = frame.transform;
+        }
 
         auto &acquireSemaphore{acquireSemaphores[frameIndex]};
         auto &frameFence{frameFences[frameIndex]};
@@ -386,7 +389,7 @@ namespace skyline::gpu {
             if (windowScalingMode != NativeWindowScalingMode::ScaleToWindow && (result = window->perform(window, NATIVE_WINDOW_SET_SCALING_MODE, static_cast<i32>(windowScalingMode))))
                 throw exception("Setting the layer scaling mode to '{}' failed with {}", ToString(windowScalingMode), result);
 
-            if (windowTransform != NativeWindowTransform::Identity && (result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(windowTransform))))
+            if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(windowTransform))))
                 throw exception("Setting the buffer transform to '{}' failed with {}", ToString(windowTransform), result);
 
             if ((result = window->perform(window, NATIVE_WINDOW_ENABLE_FRAME_TIMESTAMPS, true)))
