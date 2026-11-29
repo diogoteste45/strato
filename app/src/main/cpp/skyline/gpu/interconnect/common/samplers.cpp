@@ -172,6 +172,9 @@ namespace skyline::gpu::interconnect {
             }};
 
             auto maxAnisotropy{texSampler.MaxAnisotropy()};
+            // Preserve comparison samplers and all guest filter modes; only cap anisotropy.
+            if (ctx.gpu.lowCostTextureFiltering && !texSampler.depthCompareEnable)
+                maxAnisotropy = 1.0f;
             vk::StructureChain<vk::SamplerCreateInfo, vk::SamplerReductionModeCreateInfoEXT, vk::SamplerCustomBorderColorCreateInfoEXT> samplerInfo{
                 vk::SamplerCreateInfo{
                     .magFilter = ConvertSamplerFilter(texSampler.magFilter),

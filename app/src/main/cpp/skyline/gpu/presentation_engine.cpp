@@ -96,7 +96,10 @@ namespace skyline::gpu {
         std::unique_lock lock(mutex);
         surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
 
-        frame.fence.Wait(state.soc->host1x);
+        {
+            TRACE_EVENT("gpu", "PresentGuestFenceWait");
+            frame.fence.Wait(state.soc->host1x);
+        }
 
         std::scoped_lock textureLock(*frame.textureView);
 
@@ -123,8 +126,10 @@ namespace skyline::gpu {
 
         auto &acquireSemaphore{acquireSemaphores[frameIndex]};
         auto &frameFence{frameFences[frameIndex]};
-        if (frameFence)
+        if (frameFence) {
+            TRACE_EVENT("gpu", "PresentHostFenceWait");
             frameFence->Wait();
+        }
 
         frameIndex = (frameIndex + 1) % swapchainImageCount;
 
@@ -139,12 +144,15 @@ namespace skyline::gpu {
         auto &nextImageTexture{images.at(nextImage.second)};
         auto &presentSemaphore{presentSemaphores[nextImage.second]};
 
-        texture->SynchronizeHost();
-        nextImageTexture->CopyFrom(texture, *acquireSemaphore, *presentSemaphore, swapchainFormat, vk::ImageSubresourceRange{
+        {
+            TRACE_EVENT("gpu", "PresentTextureCopy");
+            texture->SynchronizeHost();
+            nextImageTexture->CopyFrom(texture, *acquireSemaphore, *presentSemaphore, swapchainFormat, vk::ImageSubresourceRange{
             .aspectMask = vk::ImageAspectFlagBits::eColor,
             .levelCount = 1,
             .layerCount = 1,
-        });
+            });
+        }
 
         frameFence = nextImageTexture->cycle;
 

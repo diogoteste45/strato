@@ -313,4 +313,6 @@
     <string name="global_save_data_zip_name">Strato save data</string>
     <string name="game_crash">The game has crashed</string>
     <string name="game_crash_message">A fatal error occurred. Check the log for details.</string>
+    <string name="low_cost_texture_filtering">Low-cost texture filtering</string>
+    <string name="low_cost_texture_filtering_desc">Experimental: disables anisotropic filtering for non-comparison samplers. May improve GPU-limited performance at the expense of texture sharpness. Restart the game to apply.</string>
 </resources>

@@ -389,6 +389,7 @@ namespace skyline::gpu {
 
     GPU::GPU(const DeviceState &state)
         : state(state),
+          lowCostTextureFiltering(*state.settings->lowCostTextureFiltering),
           vkContext(LoadVulkanDriver(state, &adrenotoolsImportMapping)),
           vkInstance(CreateInstance(state, vkContext)),
           vkDebugReportCallback(CreateDebugReportCallback(this, vkInstance)),

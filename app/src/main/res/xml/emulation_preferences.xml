@@ -148,6 +148,11 @@
             app:title="@string/free_guest_texture_memory" />
         <SwitchPreferenceCompat
             android:defaultValue="false"
+            app:key="low_cost_texture_filtering"
+            app:title="@string/low_cost_texture_filtering"
+            android:summary="@string/low_cost_texture_filtering_desc" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
             android:summaryOff="@string/shader_cache_enabled"
             android:summaryOn="@string/shader_cache_disabled"
             app:key="disable_shader_cache"

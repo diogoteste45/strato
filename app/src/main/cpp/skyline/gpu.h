@@ -35,6 +35,7 @@ namespace skyline::gpu {
         friend BufferManager;
 
       public:
+        const bool lowCostTextureFiltering; //!< Latched for the lifetime of the sampler caches
         adrenotools_gpu_mapping adrenotoolsImportMapping{}; //!< Persistent struct to store active adrenotools mapping import info
         vk::raii::Context vkContext;
         vk::raii::Instance vkInstance;

@@ -192,6 +192,7 @@ namespace skyline::gpu {
             .pSubpasses = &subpassDescription,
         }};
 
+        TRACE_EVENT("gpu", "VulkanGraphicsPipelineCompile");
         auto pipeline{gpu.vkDevice.createGraphicsPipeline(vkPipelineCache, vk::GraphicsPipelineCreateInfo{
             .pStages = pipelineDescIt->shaderStages.data(),
             .stageCount = static_cast<u32>(pipelineDescIt->shaderStages.size()),
