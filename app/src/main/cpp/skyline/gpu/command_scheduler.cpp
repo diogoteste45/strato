@@ -94,7 +94,12 @@ namespace skyline::gpu {
 
         {
             try {
-                std::scoped_lock lock{gpu.queueMutex};
+                std::unique_lock lock{gpu.queueMutex, std::defer_lock};
+                {
+                    diagnostics::ScopedStage timer{diagnostics::Stage::QueueLock};
+                    lock.lock();
+                }
+                diagnostics::ScopedStage timer{diagnostics::Stage::QueueSubmit};
                 diagnostics::RecordCommand(diagnostics::Command::Submit);
                 gpu.vkQueue.submit(vk::SubmitInfo{
                     .commandBufferCount = 1,
@@ -112,7 +117,13 @@ namespace skyline::gpu {
             }
         }
 
-        cycle->NotifySubmitted();
-        cycleQueue.Push(cycle);
+        {
+            diagnostics::ScopedStage timer{diagnostics::Stage::Notify};
+            cycle->NotifySubmitted();
+        }
+        {
+            diagnostics::ScopedStage timer{diagnostics::Stage::WaiterQueue};
+            cycleQueue.Push(cycle);
+        }
     }
 }

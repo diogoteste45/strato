@@ -80,6 +80,7 @@ namespace skyline::gpu::cache {
 
         if (info.flags & vk::FramebufferCreateFlagBits::eImageless) {
             auto &attachmentInfo{key.get<vk::FramebufferAttachmentsCreateInfo>()};
+            HASH(attachmentInfo.attachmentImageInfoCount);
             for (const vk::FramebufferAttachmentImageInfo &image : span<const vk::FramebufferAttachmentImageInfo>(attachmentInfo.pAttachmentImageInfos, attachmentInfo.attachmentImageInfoCount)) {
                 HASH(static_cast<VkImageCreateFlags>(image.flags));
                 HASH(static_cast<VkImageUsageFlags>(image.usage));

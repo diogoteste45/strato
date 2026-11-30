@@ -108,6 +108,8 @@ namespace skyline::gpu::interconnect {
         vk::RenderPass lRenderPass;
         u32 subpassIndex;
 
+        {
+        diagnostics::ScopedStage timer{diagnostics::Stage::RecordSlot};
         using namespace node;
         for (NodeVariant &node : slot->nodes) {
             std::visit(VariantVisitor{
@@ -165,6 +167,7 @@ namespace skyline::gpu::interconnect {
         }
 
         slot->commandBuffer.end();
+        }
         slot->ready = false;
 
         gpu.scheduler.SubmitCommandBuffer(slot->commandBuffer, slot->cycle);

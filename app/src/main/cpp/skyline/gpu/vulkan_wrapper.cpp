@@ -23,6 +23,8 @@ namespace skyline::gpu::diagnostics {
             double dstSubmit{}, srcSubmit{}, backing{}, dstFence{}, sema{}, scheduler{}, finish{};
         };
         thread_local CopyStages copyStages;
+        struct StageStats { Counter count{}, ns{}; };
+        std::array<StageStats, static_cast<unsigned>(Stage::Count)> stageStats{};
         uint64_t Take(Counter &counter) { return counter.exchange(0, std::memory_order_relaxed); }
         void Add(Counter &counter, uint64_t n = 1) { counter.fetch_add(n, std::memory_order_relaxed); }
         uint64_t Elapsed(Clock::time_point start) {
@@ -136,10 +138,15 @@ namespace skyline::gpu::diagnostics {
         realGipa = original;
         reportFile = reportPath;
         if (auto *f = std::fopen(reportFile.c_str(),"w")) {
-            std::fputs("Strato Vulkan wrapper v2: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; not GPU execution time.\n",f);
+            std::fputs("Strato Vulkan wrapper v3: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; not GPU execution time.\n",f);
             std::fclose(f);
         }
         return &GetInstanceProcAddr;
+    }
+
+    void RecordStage(Stage stage, uint64_t nanoseconds) {
+        auto &sample=stageStats[static_cast<unsigned>(stage)];
+        Add(sample.ns,nanoseconds); Add(sample.count);
     }
 
     void RecordCommand(Command command, uint64_t count) {
@@ -161,6 +168,8 @@ namespace skyline::gpu::diagnostics {
             cm=Take(computePipelines), pl=Take(pipelineNs), al=Take(allocations), ab=Take(allocatedBytes);
         std::array<uint64_t, static_cast<unsigned>(Command::Count)> core{};
         for (unsigned i=0;i<core.size();++i) core[i]=Take(direct[i]);
+        std::array<uint64_t, static_cast<unsigned>(Stage::Count)> counts{}, times{};
+        for (unsigned i=0;i<counts.size();++i) { counts[i]=Take(stageStats[i].count); times[i]=Take(stageStats[i].ns); }
         auto stages=copyStages;
         copyStages={};
         if (auto *f=std::fopen(reportFile.c_str(),"a")) {
@@ -178,6 +187,11 @@ namespace skyline::gpu::diagnostics {
             std::fprintf(f,"copy_detail samples=%u dst_submit_ms=%.3f src_submit_ms=%.3f backing_ms=%.3f dst_fence_ms=%.3f semaphore_wait_ms=%.3f scheduler_ms=%.3f finish_ms=%.3f\n",
                 stages.count, stages.dstSubmit/n,stages.srcSubmit/n,stages.backing/n,stages.dstFence/n,
                 stages.sema/n,stages.scheduler/n,stages.finish/n);
+            const char *names[]={"alloc","record","queue_lock","queue_submit","notify","waiter_queue","record_slot","pipeline_future"};
+            std::fputs("scheduler_detail",f);
+            for (unsigned i=0;i<counts.size();++i)
+                std::fprintf(f," %s_count=%llu %s_avg_ms=%.3f",names[i],(unsigned long long)counts[i],names[i],counts[i] ? times[i]/(1e6*counts[i]) : 0.0);
+            std::fputc('\n',f);
             std::fclose(f);
         }
     }

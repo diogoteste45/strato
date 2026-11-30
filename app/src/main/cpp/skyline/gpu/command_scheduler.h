@@ -6,6 +6,7 @@
 #include <common/thread_local.h>
 #include <common/circular_queue.h>
 #include "fence_cycle.h"
+#include "vulkan_wrapper.h"
 
 namespace skyline::gpu {
     /**
@@ -124,13 +125,19 @@ namespace skyline::gpu {
          */
         template<typename RecordFunction>
         std::shared_ptr<FenceCycle> Submit(RecordFunction recordFunction, span<vk::Semaphore> waitSemaphores = {}, span<vk::Semaphore> signalSemaphores = {}) {
-            auto commandBuffer{AllocateCommandBuffer()};
+            auto commandBuffer{[&] {
+                diagnostics::ScopedStage timer{diagnostics::Stage::Allocate};
+                return AllocateCommandBuffer();
+            }()};
             try {
+                {
+                diagnostics::ScopedStage timer{diagnostics::Stage::Record};
                 commandBuffer->begin(vk::CommandBufferBeginInfo{
                     .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit,
                 });
                 recordFunction(*commandBuffer);
                 commandBuffer->end();
+                }
 
                 auto cycle{commandBuffer.GetFenceCycle()};
                 SubmitCommandBuffer(*commandBuffer, cycle, waitSemaphores, signalSemaphores);

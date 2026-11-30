@@ -4,6 +4,7 @@
 #pragma once
 
 #include <future>
+#include <gpu/vulkan_wrapper.h>
 #include <gpu/interconnect/command_executor.h>
 #include "common.h"
 
@@ -268,7 +269,13 @@ namespace skyline::gpu::interconnect {
 
     struct SetPipelineFutureCmdImpl {
         void Record(GPU &gpu, vk::raii::CommandBuffer &commandBuffer) {
-            commandBuffer.bindPipeline(bindPoint, *pipeline.get());
+            const auto &readyPipeline = [&]() -> const vk::raii::Pipeline & {
+                if (pipeline.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                    return pipeline.get();
+                diagnostics::ScopedStage timer{diagnostics::Stage::PipelineFuture};
+                return pipeline.get();
+            }();
+            commandBuffer.bindPipeline(bindPoint, *readyPipeline);
         }
 
         std::shared_future<vk::raii::Pipeline> pipeline;
