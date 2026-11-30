@@ -547,7 +547,7 @@ namespace skyline::gpu::interconnect {
 
     void CommandExecutor::AddClearColorSubpass(TextureView *attachment, const vk::ClearColorValue &value) {
         bool gotoNext{CreateRenderPassWithSubpass(vk::Rect2D{.extent = attachment->texture->dimensions}, {}, {}, attachment, nullptr)};
-        if (renderPass->ClearColorAttachment(0, value, gpu)) {
+        if (&slot->nodes.back() == &*renderPassIt && renderPass->ClearColorAttachment(0, value, gpu)) {
             if (gotoNext)
                 slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassNode>());
         } else {
@@ -572,7 +572,7 @@ namespace skyline::gpu::interconnect {
 
     void CommandExecutor::AddClearDepthStencilSubpass(TextureView *attachment, const vk::ClearDepthStencilValue &value) {
         bool gotoNext{CreateRenderPassWithSubpass(vk::Rect2D{.extent = attachment->texture->dimensions}, {}, {}, {}, attachment)};
-        if (renderPass->ClearDepthStencilAttachment(value, gpu)) {
+        if (&slot->nodes.back() == &*renderPassIt && renderPass->ClearDepthStencilAttachment(value, attachment->range.aspectMask, gpu)) {
             if (gotoNext)
                 slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassNode>());
         } else {
@@ -639,9 +639,10 @@ namespace skyline::gpu::interconnect {
             // We need this barrier here to ensure that resources are in the state we expect them to be in, we shouldn't overwrite resources while prior commands might still be using them or read from them while they might be modified by prior commands
             RecordFullBarrier(slot->commandBuffer);
 
+            bool recordedTextureUpload{};
             boost::container::small_vector<FenceCycle *, 8> chainedCycles;
             for (const auto &texture : ranges::views::concat(attachedTextures, preserveAttachedTextures)) {
-                texture->SynchronizeHostInline(slot->commandBuffer, cycle, true);
+                recordedTextureUpload |= texture->SynchronizeHostInline(slot->commandBuffer, cycle, true);
                 // We don't need to attach the Texture to the cycle as a TextureView will already be attached
                 if (ranges::find(chainedCycles, texture->cycle.get()) == chainedCycles.end()) {
                     cycle->ChainCycle(texture->cycle);
@@ -652,8 +653,18 @@ namespace skyline::gpu::interconnect {
                 texture->UpdateRenderPassUsage(0, texture::RenderPassUsage::None);
             }
 
-            // Wait on texture syncs to finish before beginning the cmdbuf
-            RecordFullBarrier(slot->commandBuffer);
+            // Only recorded staging copies require a second GPU dependency.
+            // Keep the first full barrier for prior resource reads/writes.
+            if (recordedTextureUpload) {
+                diagnostics::RecordCommand(diagnostics::Command::UploadBarrier);
+                slot->commandBuffer.pipelineBarrier(
+                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eAllCommands, {}, vk::MemoryBarrier{
+                        .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+                        .dstAccessMask = vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite,
+                    }, {}, {});
+            } else {
+                diagnostics::RecordCommand(diagnostics::Command::SkippedUploadBarrier);
+            }
         }
 
         for (const auto &attachedBuffer : ranges::views::concat(attachedBuffers, preserveAttachedBuffers)) {

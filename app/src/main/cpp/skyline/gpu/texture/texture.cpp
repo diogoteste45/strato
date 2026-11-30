@@ -786,9 +786,9 @@ namespace skyline::gpu {
         }
     }
 
-    void Texture::SynchronizeHostInline(const vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &pCycle, bool gpuDirty) {
+    bool Texture::SynchronizeHostInline(const vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &pCycle, bool gpuDirty) {
         if (!guest)
-            return;
+            return false;
 
         TRACE_EVENT("gpu", "Texture::SynchronizeHostInline");
         // FIXME (TEXMAN): This should really be tracked on the texture usage side
@@ -801,9 +801,9 @@ namespace skyline::gpu {
                 dirtyState = DirtyState::GpuDirty;
                 gpu.state.process->trap.TrapRegions(*trapHandle, false);
                 FreeGuest();
-                return;
+                return false;
             } else if (dirtyState != DirtyState::CpuDirty) {
-                return;
+                return false;
             }
 
             dirtyState = gpuDirty ? DirtyState::GpuDirty : DirtyState::Clean;
@@ -824,6 +824,7 @@ namespace skyline::gpu {
             if (dirtyState == DirtyState::GpuDirty)
                 FreeGuest();
         }
+        return static_cast<bool>(stagingBuffer);
     }
 
     void Texture::SynchronizeGuest(bool cpuDirty, bool skipTrap) {

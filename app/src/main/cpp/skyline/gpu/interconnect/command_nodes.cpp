@@ -186,7 +186,8 @@ namespace skyline::gpu::interconnect::node {
         if (attachmentDescription.loadOp == vk::AttachmentLoadOp::eLoad) {
             attachmentDescription.loadOp = vk::AttachmentLoadOp::eClear;
 
-            clearValues.resize(attachmentIndex + 1);
+            if (clearValues.size() <= attachmentIndex)
+                clearValues.resize(attachmentIndex + 1);
             clearValues[attachmentIndex].color = value;
 
             return true;
@@ -197,27 +198,32 @@ namespace skyline::gpu::interconnect::node {
         return false;
     }
 
-    bool RenderPassNode::ClearDepthStencilAttachment(const vk::ClearDepthStencilValue &value, GPU& gpu) {
+    bool RenderPassNode::ClearDepthStencilAttachment(const vk::ClearDepthStencilValue &value, vk::ImageAspectFlags aspects, GPU& gpu) {
         auto attachmentReference{RebasePointer(attachmentReferences, subpassDescriptions.back().pDepthStencilAttachment)};
         auto attachmentIndex{attachmentReference->attachment};
-
         for (const auto &reference : attachmentReferences)
             if (reference.attachment == attachmentIndex && &reference != attachmentReference)
                 return false;
 
-        auto &attachmentDescription{attachmentDescriptions.at(attachmentIndex)};
-        if (attachmentDescription.loadOp == vk::AttachmentLoadOp::eLoad) {
-            attachmentDescription.loadOp = vk::AttachmentLoadOp::eClear;
-
+        auto &description{attachmentDescriptions.at(attachmentIndex)};
+        const bool depth = static_cast<bool>(aspects & vk::ImageAspectFlagBits::eDepth);
+        const bool stencil = static_cast<bool>(aspects & vk::ImageAspectFlagBits::eStencil);
+        if (!depth && !stencil)
+            return false;
+        if ((depth && description.loadOp != vk::AttachmentLoadOp::eLoad) ||
+            (stencil && description.stencilLoadOp != vk::AttachmentLoadOp::eLoad))
+            return false;
+        if (depth)
+            description.loadOp = vk::AttachmentLoadOp::eClear;
+        if (stencil)
+            description.stencilLoadOp = vk::AttachmentLoadOp::eClear;
+        if (clearValues.size() <= attachmentIndex)
             clearValues.resize(attachmentIndex + 1);
-            clearValues[attachmentIndex].depthStencil = value;
-
-            return true;
-        } else if (attachmentDescription.loadOp == vk::AttachmentLoadOp::eClear && clearValues[attachmentIndex].depthStencil == value) {
-            return true;
-        }
-
-        return false;
+        if (depth)
+            clearValues[attachmentIndex].depthStencil.depth = value.depth;
+        if (stencil)
+            clearValues[attachmentIndex].depthStencil.stencil = value.stencil;
+        return true;
     }
 
     vk::RenderPass RenderPassNode::operator()(vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &cycle, GPU &gpu) {

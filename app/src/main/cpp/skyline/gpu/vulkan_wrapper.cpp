@@ -138,7 +138,7 @@ namespace skyline::gpu::diagnostics {
         realGipa = original;
         reportFile = reportPath;
         if (auto *f = std::fopen(reportFile.c_str(),"w")) {
-            std::fputs("Strato Vulkan wrapper v6: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; CPU counters are host timings; gpu_copy/gpu_render are device timestamp intervals on completed slots.\n",f);
+            std::fputs("Strato Vulkan wrapper v7: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; CPU counters are host timings; gpu_copy/gpu_render are device timestamp intervals on completed slots.\n",f);
             std::fclose(f);
         }
         return &GetInstanceProcAddr;
@@ -189,10 +189,10 @@ namespace skyline::gpu::diagnostics {
                 (unsigned long long)ib,(unsigned long long)bb,(unsigned long long)rp,(unsigned long long)cp,
                 (unsigned long long)bl,(unsigned long long)su,(unsigned long long)pr,sn/1e6,pn/1e6,
                 (unsigned long long)gp,(unsigned long long)cm,pl/1e6,(unsigned long long)al,ab/1048576.0);
-            std::fprintf(f,"core draws=%llu indexed=%llu renderpasses=%llu full_barriers=%llu submits=%llu presents=%llu hook_active=%u immutable_format_aliases=%llu mutable_format_aliases=%llu view_cache_hits=%llu view_cache_misses=%llu\n",
+            std::fprintf(f,"core draws=%llu indexed=%llu renderpasses=%llu full_barriers=%llu submits=%llu presents=%llu hook_active=%u immutable_format_aliases=%llu mutable_format_aliases=%llu view_cache_hits=%llu view_cache_misses=%llu upload_barriers=%llu skipped_upload_barriers=%llu\n",
                 (unsigned long long)core[0],(unsigned long long)core[1],(unsigned long long)core[2],
                 (unsigned long long)core[3],(unsigned long long)core[4],(unsigned long long)core[5],
-                static_cast<unsigned>(su!=0 || pr!=0 || d!=0 || ix!=0), (unsigned long long)core[6], (unsigned long long)core[7], (unsigned long long)core[8], (unsigned long long)core[9]);
+                static_cast<unsigned>(su!=0 || pr!=0 || d!=0 || ix!=0), (unsigned long long)core[6], (unsigned long long)core[7], (unsigned long long)core[8], (unsigned long long)core[9], (unsigned long long)core[10], (unsigned long long)core[11]);
             const double n=stages.count ? stages.count : 1;
             std::fprintf(f,"copy_detail samples=%u dst_submit_ms=%.3f src_submit_ms=%.3f backing_ms=%.3f dst_fence_ms=%.3f semaphore_wait_ms=%.3f scheduler_ms=%.3f finish_ms=%.3f\n",
                 stages.count, stages.dstSubmit/n,stages.srcSubmit/n,stages.backing/n,stages.dstFence/n,
