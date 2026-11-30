@@ -9,6 +9,7 @@
 #include <gpu/usage_tracker.h>
 #include <gpu/megabuffer.h>
 #include "command_nodes.h"
+#include <gpu/timestamp_pair.h>
 #include "common/spin_lock.h"
 
 namespace skyline::gpu::interconnect {
@@ -38,6 +39,7 @@ namespace skyline::gpu::interconnect {
             vk::raii::CommandBuffer commandBuffer;
             vk::raii::Fence fence;
             vk::raii::Semaphore semaphore;
+            diagnostics::TimestampPair timestamps;
             std::shared_ptr<FenceCycle> cycle;
             LinearAllocatorState<> allocator;
             std::list<node::NodeVariant, LinearAllocator<node::NodeVariant>> nodes;

@@ -8,6 +8,7 @@
 #include <common/trace.h>
 #include "graphics_pipeline_assembler.h"
 #include "trait_manager.h"
+#include "vulkan_wrapper.h"
 
 namespace skyline::gpu {
     /**
@@ -56,11 +57,19 @@ namespace skyline::gpu {
 
         PipelineCacheFileDataHeader header{};
         stream.read(reinterpret_cast<char *>(&header), sizeof(PipelineCacheFileDataHeader));
+        std::error_code ec;
+        const auto fileSize = std::filesystem::file_size(path, ec);
+        constexpr u64 MaxCacheBytes = 256ULL * 1024 * 1024;
+        if (!stream || ec || fileSize < sizeof(header) || header.size > MaxCacheBytes ||
+            header.size != fileSize - sizeof(header)) {
+            LOGW("Ignoring truncated or oversized Vulkan pipeline cache");
+            return {gpu.vkDevice, vk::PipelineCacheCreateInfo{}};
+        }
 
         std::vector<u8> readData(header.size);
         stream.read(reinterpret_cast<char *>(readData.data()), static_cast<std::streamsize>(header.size));
 
-        if (header.hash != XXH64(readData.data(), readData.size(), 0)) {
+        if (!stream || header.hash != XXH64(readData.data(), readData.size(), 0)) {
             LOGW("Ignoring invalid pipeline cache file!");
             return {gpu.vkDevice, vk::PipelineCacheCreateInfo{}};
         }
@@ -79,7 +88,9 @@ namespace skyline::gpu {
             .size = data.size(),
             .hash = XXH64(data.data(), data.size(), 0)
         };
-        std::ofstream stream{path, std::ios::binary | std::ios::trunc};
+        auto temporary = path;
+        temporary += ".tmp";
+        std::ofstream stream{temporary, std::ios::binary | std::ios::trunc};
         if (stream.fail()) {
             LOGW("Failed to write Vulkan pipeline cache!");
             return;
@@ -87,6 +98,18 @@ namespace skyline::gpu {
 
         stream.write(reinterpret_cast<char *>(&header), sizeof(PipelineCacheFileDataHeader));
         stream.write(reinterpret_cast<char *>(data.data()), static_cast<std::streamsize>(data.size()));
+
+        stream.close();
+        if (stream.fail()) {
+            LOGW("Failed to finish writing Vulkan pipeline cache");
+            return;
+        }
+        std::error_code ec;
+        std::filesystem::rename(temporary, path, ec);
+        if (ec) {
+            LOGW("Failed to replace Vulkan pipeline cache: {}", ec.message());
+            return;
+        }
 
         LOGI("Wrote Vulkan pipeline cache to {} (size: 0x{:X} bytes)", path.string(), data.size());
     }
@@ -194,7 +217,9 @@ namespace skyline::gpu {
         }};
 
         TRACE_EVENT("gpu", "VulkanGraphicsPipelineCompile");
-        auto pipeline{gpu.vkDevice.createGraphicsPipeline(vkPipelineCache, vk::GraphicsPipelineCreateInfo{
+        auto pipeline{[&] {
+            diagnostics::ScopedStage timer{diagnostics::Stage::PipelineCompile};
+            return gpu.vkDevice.createGraphicsPipeline(vkPipelineCache, vk::GraphicsPipelineCreateInfo{
             .pStages = pipelineDescIt->shaderStages.data(),
             .stageCount = static_cast<u32>(pipelineDescIt->shaderStages.size()),
             .pVertexInputState = &pipelineDescIt->vertexState.get<vk::PipelineVertexInputStateCreateInfo>(),
@@ -209,7 +234,8 @@ namespace skyline::gpu {
             .layout = pipelineLayout,
             .renderPass = *renderPass,
             .subpass = 0,
-        })};
+        });
+        }()};
 
         if (pipelineDescIt->destroyShaderModules)
             for (auto &shaderStage : pipelineDescIt->shaderStages)
@@ -254,6 +280,7 @@ namespace skyline::gpu {
 
     void GraphicsPipelineAssembler::SavePipelineCache() {
         std::ignore = pool.submit([this] () {
+            std::scoped_lock lock{cacheSaveMutex};
             std::vector<u8> rawData{vkPipelineCache.getData()};
             SerialisePipelineCache(gpu, pipelineCacheDir, rawData);
         });

@@ -58,6 +58,7 @@ namespace skyline::gpu {
       private:
         GPU &gpu;
         vk::raii::PipelineCache vkPipelineCache; //!< A Vulkan Pipeline Cache which stores all unique graphics pipelines
+        std::mutex cacheSaveMutex;
         BS::thread_pool pool;
         std::string pipelineCacheDir;
         std::function<void()> compilationCallback;

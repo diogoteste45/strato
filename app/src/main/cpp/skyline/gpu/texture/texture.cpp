@@ -83,13 +83,17 @@ namespace skyline::gpu {
     Texture::TextureViewStorage::TextureViewStorage(vk::ImageViewType type, texture::Format format, vk::ComponentMapping mapping, vk::ImageSubresourceRange range, vk::raii::ImageView &&vkView) : type(type), format(format), mapping(mapping), range(range), vkView(std::move(vkView)) {}
 
     vk::ImageView TextureView::GetView() {
-        if (vkView)
+        if (vkView) {
+            diagnostics::RecordCommand(diagnostics::Command::ViewCacheHit);
             return vkView;
+        }
 
         auto it{std::find_if(texture->views.begin(), texture->views.end(), [this](const Texture::TextureViewStorage &view) {
             return view.type == type && view.format == format && view.mapping == mapping && view.range == range;
         })};
         if (it == texture->views.end()) {
+            diagnostics::RecordCommand(diagnostics::Command::ViewCacheMiss);
+            diagnostics::ScopedStage timer{diagnostics::Stage::ViewCreate};
             vk::ImageViewCreateInfo createInfo{
                 .image = texture->GetBacking(),
                 .viewType = type,
@@ -99,6 +103,8 @@ namespace skyline::gpu {
             };
 
             it = texture->views.emplace(texture->views.end(), type, format, mapping, range, vk::raii::ImageView{texture->gpu.vkDevice, createInfo});
+        } else {
+            diagnostics::RecordCommand(diagnostics::Command::ViewCacheHit);
         }
 
         return vkView = *it->vkView;
@@ -1029,7 +1035,7 @@ namespace skyline::gpu {
                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                         .subresourceRange = subresource,
                         });
-            }, waitSemaphores, span<vk::Semaphore>{signalSemaphore});
+            }, waitSemaphores, span<vk::Semaphore>{signalSemaphore}, true);
             submitEnd = Clock::now();
             return result;
         }};

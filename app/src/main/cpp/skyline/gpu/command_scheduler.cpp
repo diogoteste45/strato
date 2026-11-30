@@ -33,11 +33,12 @@ namespace skyline::gpu {
         }
     }
 
-    CommandScheduler::CommandBufferSlot::CommandBufferSlot(vk::raii::Device &device, vk::CommandBuffer commandBuffer, vk::raii::CommandPool &pool)
-        : device{device},
+    CommandScheduler::CommandBufferSlot::CommandBufferSlot(GPU &gpu, vk::CommandBuffer commandBuffer, vk::raii::CommandPool &pool)
+        : device{gpu.vkDevice},
           commandBuffer{device, static_cast<VkCommandBuffer>(commandBuffer), static_cast<VkCommandPool>(*pool)},
           fence{device, vk::FenceCreateInfo{}},
           semaphore{device, vk::SemaphoreCreateInfo{}},
+          timestamps{device, gpu.vkPhysicalDevice, gpu.vkQueueFamilyIndex, diagnostics::Stage::GpuCopy},
           cycle{std::make_shared<FenceCycle>(device, *fence, *semaphore)} {}
 
     CommandScheduler::CommandScheduler(const DeviceState &state, GPU &pGpu)
@@ -57,6 +58,7 @@ namespace skyline::gpu {
         for (auto &slot : pool->buffers) {
             if (!slot.active.test_and_set(std::memory_order_acq_rel)) {
                 if (slot.cycle->Poll()) {
+                    slot.timestamps.Read();
                     slot.commandBuffer.reset();
                     slot.cycle = std::make_shared<FenceCycle>(*slot.cycle);
                     return {slot};
@@ -76,7 +78,7 @@ namespace skyline::gpu {
         auto result{(*gpu.vkDevice).allocateCommandBuffers(&commandBufferAllocateInfo, &commandBuffer, *gpu.vkDevice.getDispatcher())};
         if (result != vk::Result::eSuccess)
             vk::throwResultException(result, __builtin_FUNCTION());
-        return {pool->buffers.emplace_back(gpu.vkDevice, commandBuffer, pool->vkCommandPool)};
+        return {pool->buffers.emplace_back(gpu, commandBuffer, pool->vkCommandPool)};
     }
 
     void CommandScheduler::SubmitCommandBuffer(const vk::raii::CommandBuffer &commandBuffer, std::shared_ptr<FenceCycle> cycle, span<vk::Semaphore> waitSemaphores, span<vk::Semaphore> signalSemaphores) {

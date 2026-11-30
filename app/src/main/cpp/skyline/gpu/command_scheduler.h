@@ -7,6 +7,7 @@
 #include <common/circular_queue.h>
 #include "fence_cycle.h"
 #include "vulkan_wrapper.h"
+#include "timestamp_pair.h"
 
 namespace skyline::gpu {
     /**
@@ -23,9 +24,10 @@ namespace skyline::gpu {
             vk::raii::CommandBuffer commandBuffer;
             vk::raii::Fence fence; //!< A fence used for tracking all submits of a buffer
             vk::raii::Semaphore semaphore; //!< A semaphore used for tracking work status on the GPU
+            diagnostics::TimestampPair timestamps;
             std::shared_ptr<FenceCycle> cycle; //!< The latest cycle on the fence, all waits must be performed through this
 
-            CommandBufferSlot(vk::raii::Device &device, vk::CommandBuffer commandBuffer, vk::raii::CommandPool &pool);
+            CommandBufferSlot(GPU &gpu, vk::CommandBuffer commandBuffer, vk::raii::CommandPool &pool);
         };
 
         const DeviceState &state;
@@ -74,6 +76,10 @@ namespace skyline::gpu {
                     slot->active.clear(std::memory_order_release);
             }
 
+            void BeginTimestamp() { slot->timestamps.Begin(slot->commandBuffer); }
+            void EndTimestamp() { slot->timestamps.End(slot->commandBuffer); }
+            void TimestampSubmitted() { slot->timestamps.Submitted(); }
+
             vk::Fence GetFence() {
                 return *slot->fence;
             }
@@ -96,6 +102,7 @@ namespace skyline::gpu {
              */
             std::shared_ptr<FenceCycle> Reset() {
                 slot->cycle->Wait();
+                slot->timestamps.Read();
                 slot->cycle = std::make_shared<FenceCycle>(*slot->cycle);
                 slot->commandBuffer.reset();
                 return slot->cycle;
@@ -124,7 +131,7 @@ namespace skyline::gpu {
          * @param signalSemaphore A span of all semaphores that should be signalled by the GPU after executing the command buffer
          */
         template<typename RecordFunction>
-        std::shared_ptr<FenceCycle> Submit(RecordFunction recordFunction, span<vk::Semaphore> waitSemaphores = {}, span<vk::Semaphore> signalSemaphores = {}) {
+        std::shared_ptr<FenceCycle> Submit(RecordFunction recordFunction, span<vk::Semaphore> waitSemaphores = {}, span<vk::Semaphore> signalSemaphores = {}, bool profileCopy = false) {
             auto commandBuffer{[&] {
                 diagnostics::ScopedStage timer{diagnostics::Stage::Allocate};
                 return AllocateCommandBuffer();
@@ -135,12 +142,15 @@ namespace skyline::gpu {
                 commandBuffer->begin(vk::CommandBufferBeginInfo{
                     .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit,
                 });
+                if (profileCopy) commandBuffer.BeginTimestamp();
                 recordFunction(*commandBuffer);
+                if (profileCopy) commandBuffer.EndTimestamp();
                 commandBuffer->end();
                 }
 
                 auto cycle{commandBuffer.GetFenceCycle()};
                 SubmitCommandBuffer(*commandBuffer, cycle, waitSemaphores, signalSemaphores);
+                if (profileCopy) commandBuffer.TimestampSubmitted();
                 return cycle;
             } catch (...) {
                 commandBuffer.GetFenceCycle()->Cancel();

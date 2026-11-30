@@ -8,11 +8,11 @@
 namespace skyline::gpu::diagnostics {
     // Strato uses one Vulkan device per emulation process.
     PFN_vkGetInstanceProcAddr Install(PFN_vkGetInstanceProcAddr original, const std::string &reportPath);
-    enum class Command : unsigned { Draw, Indexed, RenderPass, Barrier, Submit, Present, FormatAlias, MutableFormatAlias, Count };
+    enum class Command : unsigned { Draw, Indexed, RenderPass, Barrier, Submit, Present, FormatAlias, MutableFormatAlias, ViewCacheHit, ViewCacheMiss, Count };
     void RecordCommand(Command command, uint64_t count = 1);
     void RecordCopyStages(double destinationSubmit, double sourceSubmit, double backing, double destinationFence,
                           double semaphoreWait, double scheduler, double finish);
-    enum class Stage : unsigned { Allocate, Record, QueueLock, QueueSubmit, Notify, WaiterQueue, RecordSlot, PipelineFuture, Count };
+    enum class Stage : unsigned { Allocate, Record, QueueLock, QueueSubmit, Notify, WaiterQueue, RecordSlot, PipelineFuture, PipelineCompile, PipelineMiss, ViewCreate, GpuCopy, GpuRender, Count };
     void RecordStage(Stage stage, uint64_t nanoseconds);
     class ScopedStage {
         Stage stage;

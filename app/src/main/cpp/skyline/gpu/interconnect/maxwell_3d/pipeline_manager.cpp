@@ -2,6 +2,7 @@
 // Copyright © 2022 yuzu Team and Contributors (https://github.com/yuzu-emu/)
 // Copyright © 2022 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <gpu/vulkan_wrapper.h>
 #include <fstream>
 #include <gpu/texture/texture.h>
 #include <gpu/interconnect/command_executor.h>
@@ -1006,6 +1007,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
         if (it != map.end())
             return it->second.get();
 
+        diagnostics::ScopedStage timer{diagnostics::Stage::PipelineMiss};
         auto bundle{std::make_unique<PipelineStateBundle>()};
         bundle->Reset(packedState);
         auto accessor{RuntimeGraphicsPipelineStateAccessor{std::move(bundle), ctx, textures, constantBuffers, shaderBinaries}};

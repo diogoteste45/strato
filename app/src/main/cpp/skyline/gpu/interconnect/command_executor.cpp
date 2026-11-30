@@ -57,6 +57,7 @@ namespace skyline::gpu::interconnect {
           commandBuffer{AllocateRaiiCommandBuffer(gpu, commandPool)},
           fence{gpu.vkDevice, vk::FenceCreateInfo{ .flags = vk::FenceCreateFlagBits::eSignaled }},
           semaphore{gpu.vkDevice, vk::SemaphoreCreateInfo{}},
+          timestamps{gpu.vkDevice, gpu.vkPhysicalDevice, gpu.vkQueueFamilyIndex, diagnostics::Stage::GpuRender},
           cycle{std::make_shared<FenceCycle>(gpu.vkDevice, *fence, *semaphore, true)},
           nodes{allocator},
           pendingPostRenderPassNodes{allocator} {
@@ -68,6 +69,7 @@ namespace skyline::gpu::interconnect {
           commandBuffer{std::move(other.commandBuffer)},
           fence{std::move(other.fence)},
           semaphore{std::move(other.semaphore)},
+          timestamps{std::move(other.timestamps)},
           cycle{std::move(other.cycle)},
           allocator{std::move(other.allocator)},
           nodes{std::move(other.nodes)},
@@ -78,6 +80,7 @@ namespace skyline::gpu::interconnect {
         auto startTime{util::GetTimeNs()};
 
         cycle->Wait();
+        timestamps.Read();
         cycle = std::make_shared<FenceCycle>(*cycle);
         if (util::GetTimeNs() - startTime > GrowThresholdNs)
             didWait = true;
@@ -97,6 +100,7 @@ namespace skyline::gpu::interconnect {
         commandBuffer.begin(vk::CommandBufferBeginInfo{
             .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit,
         });
+        timestamps.Begin(commandBuffer);
         ready = true;
         beginCondition.notify_all();
     }
@@ -166,11 +170,13 @@ namespace skyline::gpu::interconnect {
             #undef NODE
         }
 
+        slot->timestamps.End(slot->commandBuffer);
         slot->commandBuffer.end();
         }
         slot->ready = false;
 
         gpu.scheduler.SubmitCommandBuffer(slot->commandBuffer, slot->cycle);
+        slot->timestamps.Submitted();
 
         slot->nodes.clear();
         slot->allocator.Reset();
