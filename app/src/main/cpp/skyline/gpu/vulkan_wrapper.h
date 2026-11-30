@@ -12,7 +12,7 @@ namespace skyline::gpu::diagnostics {
     void RecordCommand(Command command, uint64_t count = 1);
     void RecordCopyStages(double destinationSubmit, double sourceSubmit, double backing, double destinationFence,
                           double semaphoreWait, double scheduler, double finish);
-    enum class Stage : unsigned { Allocate, Record, QueueLock, QueueSubmit, Notify, WaiterQueue, RecordSlot, PipelineFuture, PipelineCompile, PipelineMiss, ViewCreate, GpuCopy, GpuRender, Count };
+    enum class Stage : unsigned { Allocate, Record, QueueLock, QueueSubmit, Notify, WaiterQueue, RecordSlot, PipelineFuture, PipelineCompile, PipelineMiss, ViewCreate, GpuCopy, GpuRender, PresentQueueAge, PresentEnqueue, PipelineQueue, Count };
     void RecordStage(Stage stage, uint64_t nanoseconds);
     class ScopedStage {
         Stage stage;

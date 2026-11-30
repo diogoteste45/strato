@@ -4,6 +4,7 @@
 #pragma once
 
 #include <jni.h>
+#include <chrono>
 #include <android/looper.h>
 #include <common/trace.h>
 #include <common/circular_queue.h>
@@ -73,6 +74,7 @@ namespace skyline::gpu {
             service::hosbinder::AndroidRect crop{};
             service::hosbinder::NativeWindowScalingMode scalingMode{};
             service::hosbinder::NativeWindowTransform transform{};
+            std::chrono::steady_clock::time_point queuedAt{};
         };
 
         static constexpr size_t PresentQueueFrameCount{5}; //!< The amount of frames the presentation queue can hold

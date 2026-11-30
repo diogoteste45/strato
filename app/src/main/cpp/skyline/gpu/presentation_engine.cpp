@@ -112,6 +112,8 @@ namespace skyline::gpu {
             return std::chrono::duration<double, std::milli>(d).count();
         };
         const auto frameBegin = Clock::now();
+        if (frame.queuedAt != Clock::time_point{})
+            diagnostics::RecordStage(diagnostics::Stage::PresentQueueAge, std::chrono::duration_cast<std::chrono::nanoseconds>(frameBegin - frame.queuedAt).count());
         struct FrameStats {
             Clock::time_point windowBegin{};
             Clock::time_point previousEnd{};
@@ -323,12 +325,14 @@ namespace skyline::gpu {
         AsyncLogger::UpdateTag();
 
         try {
-            presentQueue.Process([this](const PresentableFrame &frame) {
+            while (true) {
+                // Pop releases the queue lock before any GPU fence or Binder wait.
+                auto frame = presentQueue.Pop();
                 PresentFrame(frame);
                 frame.presentCallback(); // We're calling the callback here as it's outside of all the locks in PresentFrame
                 skipSignal = true;
                 vsyncEvent->Signal();
-            }, [] {});
+            }
         } catch (const signal::SignalException &e) {
             LOGE("{}\nStack Trace:{}", e.what(), state.loader->GetStackTrace(e.frames));
             if (state.process)
@@ -486,6 +490,7 @@ namespace skyline::gpu {
             surfaceCondition.wait(lock, [this] { return vkSurface.has_value(); });
         }
 
+        diagnostics::ScopedStage enqueueTimer{diagnostics::Stage::PresentEnqueue};
         presentQueue.Push(PresentableFrame{
             texture,
             fence,
@@ -495,7 +500,8 @@ namespace skyline::gpu {
             nextFrameId,
             crop,
             scalingMode,
-            transform
+            transform,
+            std::chrono::steady_clock::now()
         });
 
         return nextFrameId++;

@@ -26,7 +26,7 @@ namespace skyline::gpu::diagnostics {
             double dstSubmit{}, srcSubmit{}, backing{}, dstFence{}, sema{}, scheduler{}, finish{};
         };
         thread_local CopyStages copyStages;
-        struct StageStats { Counter count{}, ns{}; };
+        struct StageStats { Counter count{}, ns{}, maxNs{}; };
         std::array<StageStats, static_cast<unsigned>(Stage::Count)> stageStats{};
         struct PassStats {
             uint32_t ordinal{};
@@ -150,7 +150,7 @@ namespace skyline::gpu::diagnostics {
         realGipa = original;
         reportFile = reportPath;
         if (auto *f = std::fopen(reportFile.c_str(),"w")) {
-            std::fputs("Strato Vulkan wrapper v8: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; CPU counters are host timings; gpu_copy/gpu_render are device timestamp intervals on completed slots.\n",f);
+            std::fputs("Strato Vulkan wrapper v8.2: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; CPU counters are host timings; gpu_copy/gpu_render are device timestamp intervals on completed slots.\n",f);
             std::fclose(f);
         }
         return &GetInstanceProcAddr;
@@ -184,6 +184,8 @@ namespace skyline::gpu::diagnostics {
     void RecordStage(Stage stage, uint64_t nanoseconds) {
         auto &sample=stageStats[static_cast<unsigned>(stage)];
         Add(sample.ns,nanoseconds); Add(sample.count);
+        auto previous = sample.maxNs.load(std::memory_order_relaxed);
+        while (previous < nanoseconds && !sample.maxNs.compare_exchange_weak(previous, nanoseconds, std::memory_order_relaxed)) {}
     }
 
     void RecordCommand(Command command, uint64_t count) {
@@ -216,8 +218,8 @@ namespace skyline::gpu::diagnostics {
             cm=Take(computePipelines), pl=Take(pipelineNs), al=Take(allocations), ab=Take(allocatedBytes);
         std::array<uint64_t, static_cast<unsigned>(Command::Count)> core{};
         for (unsigned i=0;i<core.size();++i) core[i]=Take(direct[i]);
-        std::array<uint64_t, static_cast<unsigned>(Stage::Count)> counts{}, times{};
-        for (unsigned i=0;i<counts.size();++i) { counts[i]=Take(stageStats[i].count); times[i]=Take(stageStats[i].ns); }
+        std::array<uint64_t, static_cast<unsigned>(Stage::Count)> counts{}, times{}, maxima{};
+        for (unsigned i=0;i<counts.size();++i) { counts[i]=Take(stageStats[i].count); times[i]=Take(stageStats[i].ns); maxima[i]=Take(stageStats[i].maxNs); }
         std::vector<PassStats> passSnapshot;
         uint64_t dropped{};
         {
@@ -250,10 +252,10 @@ namespace skyline::gpu::diagnostics {
             std::fprintf(f,"copy_detail samples=%u dst_submit_ms=%.3f src_submit_ms=%.3f backing_ms=%.3f dst_fence_ms=%.3f semaphore_wait_ms=%.3f scheduler_ms=%.3f finish_ms=%.3f\n",
                 stages.count, stages.dstSubmit/n,stages.srcSubmit/n,stages.backing/n,stages.dstFence/n,
                 stages.sema/n,stages.scheduler/n,stages.finish/n);
-            const char *names[]={"alloc","record","queue_lock","queue_submit","notify","waiter_queue","record_slot","pipeline_future","pipeline_compile","pipeline_miss","view_create","gpu_copy","gpu_render"};
+            const char *names[]={"alloc","record","queue_lock","queue_submit","notify","waiter_queue","record_slot","pipeline_future","pipeline_compile","pipeline_miss","view_create","gpu_copy","gpu_render","present_queue_age","present_enqueue","pipeline_queue"};
             std::fputs("scheduler_detail",f);
             for (unsigned i=0;i<counts.size();++i)
-                std::fprintf(f," %s_count=%llu %s_avg_ms=%.3f",names[i],(unsigned long long)counts[i],names[i],counts[i] ? times[i]/(1e6*counts[i]) : 0.0);
+                std::fprintf(f," %s_count=%llu %s_avg_ms=%.3f %s_max_ms=%.3f",names[i],(unsigned long long)counts[i],names[i],counts[i] ? times[i]/(1e6*counts[i]) : 0.0,names[i],maxima[i]/1e6);
             std::fputc('\n',f);
             std::fprintf(f,"renderpass_profile sampled_slots_stride=16 groups=%zu dropped=%llu\n", passSnapshot.size(), (unsigned long long)dropped);
             for (size_t i = 0; i < std::min<size_t>(12, passSnapshot.size()); ++i) {
