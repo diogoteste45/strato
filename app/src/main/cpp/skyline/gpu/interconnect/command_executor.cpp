@@ -699,6 +699,18 @@ namespace skyline::gpu::interconnect {
                 RecordFullBarrier(slot->commandBuffer);
             } else if (recordedTextureUpload) {
                 diagnostics::RecordCommand(diagnostics::Command::UploadBarrier);
+                if (gpu.traits.supportsSynchronization2) {
+                    const vk::MemoryBarrier2KHR barrier{
+                        .srcStageMask = vk::PipelineStageFlagBits2KHR::eCopy,
+                        .srcAccessMask = vk::AccessFlagBits2KHR::eTransferWrite,
+                        .dstStageMask = vk::PipelineStageFlagBits2KHR::eAllCommands,
+                        .dstAccessMask = vk::AccessFlagBits2KHR::eMemoryRead | vk::AccessFlagBits2KHR::eMemoryWrite,
+                    };
+                    slot->commandBuffer.pipelineBarrier2KHR(vk::DependencyInfoKHR{
+                        .memoryBarrierCount = 1,
+                        .pMemoryBarriers = &barrier,
+                    });
+                } else
                 slot->commandBuffer.pipelineBarrier(
                     vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eAllCommands, {}, vk::MemoryBarrier{
                         .srcAccessMask = vk::AccessFlagBits::eTransferWrite,

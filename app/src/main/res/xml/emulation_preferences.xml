@@ -155,6 +155,11 @@
             app:key="merge_full_clears"
             app:title="Merge independent full clears" />
         <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Use synchronization2 for texture uploads if supported. Restart emulation."
+            app:key="use_synchronization2"
+            app:title="Synchronization2 (experimental)" />
+        <SwitchPreferenceCompat
             android:defaultValue="true"
             app:key="sample_render_passes"
             app:title="Sample individual renderpasses" />
