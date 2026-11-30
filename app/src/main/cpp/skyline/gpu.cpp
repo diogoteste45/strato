@@ -7,6 +7,7 @@
 #include <jvm.h>
 #include <common/settings.h>
 #include "gpu.h"
+#include "gpu/vulkan_wrapper.h"
 
 namespace skyline::gpu {
     static vk::raii::Instance CreateInstance(const DeviceState &state, const vk::raii::Context &context) {
@@ -384,7 +385,7 @@ namespace skyline::gpu {
                 libvulkanHandle = dlopen("libvulkan.so", RTLD_NOW);
         }
 
-        return reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(libvulkanHandle, "vkGetInstanceProcAddr"));
+        return diagnostics::Install(reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(libvulkanHandle, "vkGetInstanceProcAddr")), state.os->publicAppFilesPath + "logs/vulkan-performance.txt");
     }
 
     GPU::GPU(const DeviceState &state)

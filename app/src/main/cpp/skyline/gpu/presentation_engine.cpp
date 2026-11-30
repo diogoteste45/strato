@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include "vulkan_wrapper.h"
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <android/choreographer.h>
@@ -254,12 +256,15 @@ namespace skyline::gpu {
         const double elapsed = ms(frameEnd - stats.windowBegin);
         if (elapsed >= 2000.0) {
             const double n = stats.frames;
-            __android_log_print(ANDROID_LOG_INFO, "StratoFrame",
+            char sample[768];
+            std::snprintf(sample, sizeof(sample),
                 "frames=%u submit_fps=%.2f size=%ux%u surface_ms=%.2f guest_fence_ms=%.2f host_setup_fence_ms=%.2f acquire_ms=%.2f sync_host_ms=%.2f copy_submit_ms=%.2f present_setup_queue_ms=%.2f total_ms=%.2f gap_ms=%.2f max_interval_ms=%.2f",
                 stats.frames, n * 1000.0 / elapsed,
                 static_cast<unsigned>(texture->dimensions.width), static_cast<unsigned>(texture->dimensions.height),
                 stats.surface/n, stats.guest/n, stats.host/n, stats.acquire/n, stats.sync/n,
                 stats.copy/n, stats.present/n, stats.total/n, stats.gap/n, stats.maxInterval);
+            diagnostics::WriteFrameSample(sample);
+            __android_log_write(ANDROID_LOG_INFO, "StratoFrame", sample);
             // Keep the last completion for the next window's inter-frame gap.
             stats = FrameStats{};
             stats.previousEnd = frameEnd;
