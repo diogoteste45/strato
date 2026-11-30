@@ -340,12 +340,12 @@ namespace skyline::gpu::interconnect::maxwell3d {
             pushBindings(vk::DescriptorType::eUniformTexelBuffer, stage.info.texture_buffer_descriptors,
                          stageDescInfo.uniformTexelBufferDescTotalCount, stageDescInfo.uniformTexelBufferDescs,
                          [](const auto &, u32) {
-                LOGW("Texture buffer descriptors are not supported");
+                LOGI("Graphics pipeline uses uniform texel buffer descriptors");
             });
             pushBindings(vk::DescriptorType::eStorageTexelBuffer, stage.info.image_buffer_descriptors,
                          stageDescInfo.storageTexelBufferDescTotalCount, stageDescInfo.storageTexelBufferDescs,
                          [](const auto &, u32) {
-                LOGW("Image buffer descriptors are not supported");
+                LOGI("Graphics pipeline uses storage texel buffer descriptors");
             });
             descriptorInfo.totalTexelBufferDescCount += stageDescInfo.uniformTexelBufferDescTotalCount + stageDescInfo.storageTexelBufferDescTotalCount;
 
