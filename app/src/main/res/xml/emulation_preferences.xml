@@ -147,6 +147,18 @@
             app:key="free_guest_texture_memory"
             app:title="@string/free_guest_texture_memory" />
         <SwitchPreferenceCompat
+            android:defaultValue="true"
+            app:key="selective_upload_barriers"
+            app:title="Selective upload barriers" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            app:key="merge_full_clears"
+            app:title="Merge independent full clears" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            app:key="sample_render_passes"
+            app:title="Sample individual renderpasses" />
+        <SwitchPreferenceCompat
             android:defaultValue="false"
             app:key="low_cost_texture_filtering"
             app:title="@string/low_cost_texture_filtering"

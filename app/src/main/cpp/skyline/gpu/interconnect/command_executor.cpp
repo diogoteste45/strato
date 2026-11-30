@@ -120,7 +120,10 @@ namespace skyline::gpu::interconnect {
 
         {
         diagnostics::ScopedStage timer{diagnostics::Stage::RecordSlot};
-        slot->passTimestamps.Prepare(slot->commandBuffer);
+        if (*state.settings->sampleRenderPasses)
+            slot->passTimestamps.Prepare(slot->commandBuffer);
+        else
+            slot->passTimestamps.Disable();
         using namespace node;
         for (NodeVariant &node : slot->nodes) {
             std::visit(VariantVisitor{
@@ -692,7 +695,9 @@ namespace skyline::gpu::interconnect {
 
             // Only recorded staging copies require a second GPU dependency.
             // Keep the first full barrier for prior resource reads/writes.
-            if (recordedTextureUpload) {
+            if (!*state.settings->selectiveUploadBarriers) {
+                RecordFullBarrier(slot->commandBuffer);
+            } else if (recordedTextureUpload) {
                 diagnostics::RecordCommand(diagnostics::Command::UploadBarrier);
                 slot->commandBuffer.pipelineBarrier(
                     vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eAllCommands, {}, vk::MemoryBarrier{
