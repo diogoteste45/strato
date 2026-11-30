@@ -744,9 +744,26 @@ namespace skyline::gpu::interconnect::maxwell3d {
         u32 imageIdx{};
         auto imageDescs{ctx.executor.allocator->AllocateUntracked<vk::DescriptorImageInfo>(descriptorInfo.totalImageDescCount)};
 
+        u32 bindingIdx{};
+        u32 texelIdx{};
+        auto texelBindings{ctx.executor.allocator->AllocateUntracked<TexelBufferBinding>(descriptorInfo.totalTexelBufferDescCount)};
+        auto texelViews{ctx.executor.allocator->AllocateUntracked<vk::BufferView>(descriptorInfo.totalTexelBufferDescCount)};
+        auto writeTexelDescs = [&](vk::DescriptorType type, const auto &descs, u32 count, auto getBinding) {
+            if (descs.empty()) return;
+            writes[writeIdx++] = {
+                .dstBinding = bindingIdx,
+                .descriptorCount = count,
+                .descriptorType = type,
+                .pTexelBufferView = &texelViews[texelIdx],
+            };
+            bindingIdx += descs.size();
+            for (const auto &desc : descs)
+                for (u32 idx{}; idx < desc.count; ++idx)
+                    texelBindings[texelIdx++] = getBinding(desc, idx);
+        };
+
         u32 storageBufferIdx{}; // Need to keep track of this to index into the cached view array
         u32 combinedImageSamplerIdx{}; // Need to keep track of this to index into the sampled image array
-        u32 bindingIdx{};
 
         /**
          * @brief Adds descriptor writes for a single Vulkan descriptor type that uses buffer descriptors
@@ -822,8 +839,18 @@ namespace skyline::gpu::interconnect::maxwell3d {
                                                                 srcStageMask, dstStageMask);
                              });
 
-            bindingIdx += stage.uniformTexelBufferDescs.size();
-            bindingIdx += stage.storageTexelBufferDescs.size();
+            writeTexelDescs(vk::DescriptorType::eUniformTexelBuffer, stage.uniformTexelBufferDescs, stage.uniformTexelBufferDescTotalCount,
+                [&](const auto &desc, size_t idx) {
+                    const auto handle = ReadBindlessHandle(ctx, constantBuffers[i], desc, idx);
+                    return textures.GetTexelBuffer(ctx, handle.textureIndex, vk::DescriptorType::eUniformTexelBuffer,
+                        Shader::ImageFormat::Typeless, false, stage.stage, srcStageMask, dstStageMask);
+                });
+            writeTexelDescs(vk::DescriptorType::eStorageTexelBuffer, stage.storageTexelBufferDescs, stage.storageTexelBufferDescTotalCount,
+                [&](const auto &desc, size_t idx) {
+                    const auto handle = ReadBindlessHandle(ctx, constantBuffers[i], desc, idx);
+                    return textures.GetTexelBuffer(ctx, handle.textureIndex, vk::DescriptorType::eStorageTexelBuffer,
+                        desc.format, desc.is_written, stage.stage, srcStageMask, dstStageMask);
+                });
 
             writeImageDescs(vk::DescriptorType::eCombinedImageSampler, stage.combinedImageSamplerDescs, stage.combinedImageSamplerDescTotalCount,
                             [&](const DescriptorInfo::StageDescriptorInfo::CombinedImageSamplerDesc &desc, size_t arrayIdx) {
@@ -847,6 +874,9 @@ namespace skyline::gpu::interconnect::maxwell3d {
             .descriptorSetLayout = *compiledPipeline.descriptorSetLayout,
             .bindPoint = vk::PipelineBindPoint::eGraphics,
             .descriptorSetIndex = 0,
+            .texelBindings = texelBindings.first(texelIdx),
+            .texelViews = texelViews.first(texelIdx),
+            .texelCycle = ctx.executor.cycle.get(),
         });
     }
 
