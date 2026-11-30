@@ -65,7 +65,8 @@ android {
                         "-DSTRATO_A73_TUNE=${project.findProperty('stratoA73Tune') == 'true' ? 'ON' : 'OFF'}",
                         "-DSTRATO_PIN_RECORD_THREAD=${project.findProperty('stratoPinRecord') == 'true' ? 'ON' : 'OFF'}",
                         "-DSTRATO_PGO_MODE=${project.findProperty('stratoPgoMode') ?: 'OFF'}",
-                        "-DSTRATO_PGO_FILE=${project.findProperty('stratoPgoFile') ?: ''}"
+                        "-DSTRATO_PGO_FILE=${project.findProperty('stratoPgoFile') ?: ''}",
+                        "-DSTRATO_AAUDIO=${project.findProperty('stratoAAudio') == 'true' ? 'ON' : 'OFF'}"
                 }
             }
             minifyEnabled true
