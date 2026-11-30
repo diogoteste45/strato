@@ -5,6 +5,7 @@
 #include <loader/loader.h>
 #include <vulkan/vulkan.hpp>
 #include "command_scheduler.h"
+#include "vulkan_wrapper.h"
 #include "common/exception.h"
 
 namespace skyline::gpu {
@@ -94,6 +95,7 @@ namespace skyline::gpu {
         {
             try {
                 std::scoped_lock lock{gpu.queueMutex};
+                diagnostics::RecordCommand(diagnostics::Command::Submit);
                 gpu.vkQueue.submit(vk::SubmitInfo{
                     .commandBufferCount = 1,
                     .pCommandBuffers = &*commandBuffer,

@@ -2,6 +2,7 @@
 // Copyright © 2021 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include "command_nodes.h"
+#include <gpu/vulkan_wrapper.h>
 #include "gpu/texture/texture.h"
 #include <vulkan/vulkan_enums.hpp>
 
@@ -291,6 +292,7 @@ namespace skyline::gpu::interconnect::node {
         if (!useImagelessFramebuffer)
             renderPassBeginInfo.unlink<vk::RenderPassAttachmentBeginInfo>();
 
+        diagnostics::RecordCommand(diagnostics::Command::RenderPass);
         commandBuffer.beginRenderPass(renderPassBeginInfo.get<vk::RenderPassBeginInfo>(), vk::SubpassContents::eInline);
 
         return renderPass;

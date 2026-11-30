@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "vulkan_wrapper.h"
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -16,6 +17,12 @@ namespace skyline::gpu::diagnostics {
         Counter draws{}, indexed{}, dispatches{}, barriers{}, imageBarriers{}, bufferBarriers{},
             passes{}, copies{}, blits{}, submissions{}, presents{}, submitNs{}, presentNs{},
             graphicsPipelines{}, computePipelines{}, pipelineNs{}, allocations{}, allocatedBytes{};
+        std::array<Counter, static_cast<unsigned>(Command::Count)> direct{};
+        struct CopyStages {
+            unsigned count{};
+            double dstSubmit{}, srcSubmit{}, backing{}, dstFence{}, sema{}, scheduler{}, finish{};
+        };
+        thread_local CopyStages copyStages;
         uint64_t Take(Counter &counter) { return counter.exchange(0, std::memory_order_relaxed); }
         void Add(Counter &counter, uint64_t n = 1) { counter.fetch_add(n, std::memory_order_relaxed); }
         uint64_t Elapsed(Clock::time_point start) {
@@ -129,10 +136,22 @@ namespace skyline::gpu::diagnostics {
         realGipa = original;
         reportFile = reportPath;
         if (auto *f = std::fopen(reportFile.c_str(),"w")) {
-            std::fputs("Strato Vulkan wrapper v1: host timings, recorded commands and cumulative allocation traffic per sample; not GPU execution time.\n",f);
+            std::fputs("Strato Vulkan wrapper v2: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; not GPU execution time.\n",f);
             std::fclose(f);
         }
         return &GetInstanceProcAddr;
+    }
+
+    void RecordCommand(Command command, uint64_t count) {
+        Add(direct[static_cast<unsigned>(command)], count);
+    }
+
+    void RecordCopyStages(double destinationSubmit, double sourceSubmit, double backing, double destinationFence,
+                          double semaphoreWait, double scheduler, double finish) {
+        auto &s = copyStages;
+        ++s.count;
+        s.dstSubmit += destinationSubmit; s.srcSubmit += sourceSubmit; s.backing += backing;
+        s.dstFence += destinationFence; s.sema += semaphoreWait; s.scheduler += scheduler; s.finish += finish;
     }
 
     void WriteFrameSample(const char *frameSample) {
@@ -140,6 +159,10 @@ namespace skyline::gpu::diagnostics {
             bb=Take(bufferBarriers), rp=Take(passes), cp=Take(copies), bl=Take(blits), su=Take(submissions),
             pr=Take(presents), sn=Take(submitNs), pn=Take(presentNs), gp=Take(graphicsPipelines),
             cm=Take(computePipelines), pl=Take(pipelineNs), al=Take(allocations), ab=Take(allocatedBytes);
+        std::array<uint64_t, static_cast<unsigned>(Command::Count)> core{};
+        for (unsigned i=0;i<core.size();++i) core[i]=Take(direct[i]);
+        auto stages=copyStages;
+        copyStages={};
         if (auto *f=std::fopen(reportFile.c_str(),"a")) {
             std::fprintf(f,"%s\n",frameSample);
             std::fprintf(f,"vk draws=%llu indexed=%llu dispatch=%llu barriers=%llu image_barriers=%llu buffer_barriers=%llu renderpasses=%llu copy_image=%llu blit_image=%llu submits=%llu presents=%llu submit_cpu_ms=%.3f present_cpu_ms=%.3f graphics_pipelines=%llu compute_pipelines=%llu pipeline_cpu_ms=%.3f allocations=%llu allocated_mib=%.3f\n",
@@ -147,6 +170,14 @@ namespace skyline::gpu::diagnostics {
                 (unsigned long long)ib,(unsigned long long)bb,(unsigned long long)rp,(unsigned long long)cp,
                 (unsigned long long)bl,(unsigned long long)su,(unsigned long long)pr,sn/1e6,pn/1e6,
                 (unsigned long long)gp,(unsigned long long)cm,pl/1e6,(unsigned long long)al,ab/1048576.0);
+            std::fprintf(f,"core draws=%llu indexed=%llu renderpasses=%llu full_barriers=%llu submits=%llu presents=%llu hook_active=%u\n",
+                (unsigned long long)core[0],(unsigned long long)core[1],(unsigned long long)core[2],
+                (unsigned long long)core[3],(unsigned long long)core[4],(unsigned long long)core[5],
+                static_cast<unsigned>(su!=0 || pr!=0 || d!=0 || ix!=0));
+            const double n=stages.count ? stages.count : 1;
+            std::fprintf(f,"copy_detail samples=%u dst_submit_ms=%.3f src_submit_ms=%.3f backing_ms=%.3f dst_fence_ms=%.3f semaphore_wait_ms=%.3f scheduler_ms=%.3f finish_ms=%.3f\n",
+                stages.count, stages.dstSubmit/n,stages.srcSubmit/n,stages.backing/n,stages.dstFence/n,
+                stages.sema/n,stages.scheduler/n,stages.finish/n);
             std::fclose(f);
         }
     }

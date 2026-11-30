@@ -229,6 +229,7 @@ namespace skyline::gpu {
 
         {
             std::scoped_lock queueLock{gpu.queueMutex};
+            diagnostics::RecordCommand(diagnostics::Command::Present);
             std::ignore = gpu.vkQueue.presentKHR(vk::PresentInfoKHR{
                 .swapchainCount = 1,
                 .pSwapchains = &**vkSwapchain,

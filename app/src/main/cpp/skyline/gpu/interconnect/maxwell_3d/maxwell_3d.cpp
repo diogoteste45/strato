@@ -3,6 +3,7 @@
 // Copyright © 2022 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <gpu/interconnect/command_executor.h>
+#include <gpu/vulkan_wrapper.h>
 #include <gpu/interconnect/conversion/quads.h>
 #include <gpu/interconnect/common/state_updater.h>
 #include <soc/gm20b/channel.h>
@@ -345,9 +346,9 @@ namespace skyline::gpu::interconnect::maxwell3d {
                 commandBuffer.beginTransformFeedbackEXT(0, {}, {});
 
             if (drawParams->indexed)
-                commandBuffer.drawIndexed(drawParams->count, drawParams->instanceCount, drawParams->first, static_cast<i32>(drawParams->vertexOffset), drawParams->firstInstance);
+                { diagnostics::RecordCommand(diagnostics::Command::Indexed); commandBuffer.drawIndexed(drawParams->count, drawParams->instanceCount, drawParams->first, static_cast<i32>(drawParams->vertexOffset), drawParams->firstInstance); }
             else
-                commandBuffer.draw(drawParams->count, drawParams->instanceCount, drawParams->first, drawParams->firstInstance);
+                { diagnostics::RecordCommand(diagnostics::Command::Draw); commandBuffer.draw(drawParams->count, drawParams->instanceCount, drawParams->first, drawParams->firstInstance); }
 
             if (drawParams->transformFeedbackEnable)
                 commandBuffer.endTransformFeedbackEXT(0, {}, {});
@@ -408,9 +409,9 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
             auto indirectBinding{drawParams->indirectBuffer.GetBinding(gpu)};
             if (drawParams->indexed)
-                commandBuffer.drawIndexedIndirect(indirectBinding.buffer, indirectBinding.offset, drawParams->count, drawParams->stride);
+                { diagnostics::RecordCommand(diagnostics::Command::Indexed); commandBuffer.drawIndexedIndirect(indirectBinding.buffer, indirectBinding.offset, drawParams->count, drawParams->stride); }
             else
-                commandBuffer.drawIndirect(indirectBinding.buffer,  indirectBinding.offset, drawParams->count, drawParams->stride);
+                { diagnostics::RecordCommand(diagnostics::Command::Draw); commandBuffer.drawIndirect(indirectBinding.buffer,  indirectBinding.offset, drawParams->count, drawParams->stride); }
 
             if (drawParams->transformFeedbackEnable)
                 commandBuffer.endTransformFeedbackEXT(0, {}, {});

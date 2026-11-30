@@ -6,6 +6,7 @@
 #include <mutex>
 #include <range/v3/view.hpp>
 #include <adrenotools/driver.h>
+#include <gpu/vulkan_wrapper.h>
 #include <common/settings.h>
 #include <loader/loader.h>
 #include <gpu.h>
@@ -15,6 +16,7 @@
 
 namespace skyline::gpu::interconnect {
     static void RecordFullBarrier(vk::raii::CommandBuffer &commandBuffer) {
+        diagnostics::RecordCommand(diagnostics::Command::Barrier);
         commandBuffer.pipelineBarrier(
             vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, vk::MemoryBarrier{
                 .srcAccessMask = vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite,

@@ -2,6 +2,8 @@
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <gpu.h>
+#include <chrono>
+#include <gpu/vulkan_wrapper.h>
 #include <kernel/memory.h>
 #include <kernel/types/KProcess.h>
 #include <common/trace.h>
@@ -896,14 +898,23 @@ namespace skyline::gpu {
     }
 
     void Texture::CopyFrom(std::shared_ptr<Texture> source, vk::Semaphore waitSemaphore, vk::Semaphore signalSemaphore, texture::Format srcFormat, const vk::ImageSubresourceRange &subresource) {
+        using Clock = std::chrono::steady_clock;
+        auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        const auto begin = Clock::now();
         if (cycle)
             cycle->WaitSubmit();
+        const auto dstSubmitted = Clock::now();
         if (source->cycle)
             source->cycle->WaitSubmit();
 
+        const auto srcSubmitted = Clock::now();
         WaitOnBacking();
         source->WaitOnBacking();
+        const auto backingReady = Clock::now();
         WaitOnFence();
+        const auto destinationReady = Clock::now();
+        auto submitBegin = destinationReady;
+        auto submitEnd = destinationReady;
 
         if (source->layout == vk::ImageLayout::eUndefined)
             throw exception("Cannot copy from image with undefined layout");
@@ -920,7 +931,8 @@ namespace skyline::gpu {
             if (extraWaitSemaphore)
                 waitSemaphores.push_back(extraWaitSemaphore);
 
-            return gpu.scheduler.Submit([&](vk::raii::CommandBuffer &commandBuffer) {
+            submitBegin = Clock::now();
+            auto result = gpu.scheduler.Submit([&](vk::raii::CommandBuffer &commandBuffer) {
                 auto sourceBacking{source->GetBacking()};
                 if (source->layout != vk::ImageLayout::eTransferSrcOptimal) {
                     commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, vk::ImageMemoryBarrier{
@@ -1009,6 +1021,8 @@ namespace skyline::gpu {
                         .subresourceRange = subresource,
                         });
             }, waitSemaphores, span<vk::Semaphore>{signalSemaphore});
+            submitEnd = Clock::now();
+            return result;
         }};
 
         auto newCycle{[&]{
@@ -1019,6 +1033,9 @@ namespace skyline::gpu {
         }()};
         newCycle->AttachObjects(std::move(source), shared_from_this());
         cycle = newCycle;
+        diagnostics::RecordCopyStages(ms(dstSubmitted-begin), ms(srcSubmitted-dstSubmitted),
+            ms(backingReady-srcSubmitted), ms(destinationReady-backingReady),
+            ms(submitBegin-destinationReady), ms(submitEnd-submitBegin), ms(Clock::now()-submitEnd));
     }
 
     bool Texture::ValidateRenderPassUsage(u32 renderPassIndex, texture::RenderPassUsage renderPassUsage) {
