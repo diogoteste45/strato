@@ -601,6 +601,35 @@ namespace skyline::gpu::interconnect {
         }
     }
 
+    void CommandExecutor::AddClearColorDepthSubpass(TextureView *color, TextureView *depth,
+                                                    const vk::ClearColorValue &colorValue, const vk::ClearDepthStencilValue &depthValue) {
+        const vk::Rect2D area{.extent = color->texture->dimensions};
+        bool gotoNext{CreateRenderPassWithSubpass(area, {}, {}, color, depth)};
+        const bool pristine = &slot->nodes.back() == &*renderPassIt;
+        boost::container::small_vector<vk::ClearAttachment, 2> clear;
+        if (!pristine || !renderPass->ClearColorAttachment(0, colorValue, gpu))
+            clear.push_back(vk::ClearAttachment{
+                .aspectMask = vk::ImageAspectFlagBits::eColor, .colorAttachment = 0, .clearValue = colorValue,
+            });
+        if (!pristine || !renderPass->ClearDepthStencilAttachment(depthValue, depth->range.aspectMask, gpu))
+            clear.push_back(vk::ClearAttachment{
+                .aspectMask = depth->range.aspectMask, .clearValue = depthValue,
+            });
+        if (clear.empty()) {
+            if (gotoNext)
+                slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassNode>());
+        } else {
+            auto function{[area, clear](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &, vk::RenderPass, u32) {
+                commandBuffer.clearAttachments(clear, vk::ClearRect{.rect = area, .baseArrayLayer = 0, .layerCount = 1});
+            }};
+            if (gotoNext)
+                slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassFunctionNode>(), function);
+            else
+                slot->nodes.emplace_back(std::in_place_type_t<node::SubpassFunctionNode>(), function);
+        }
+        diagnostics::RecordCommand(diagnostics::Command::CombinedClear);
+    }
+
     void CommandExecutor::AddFlushCallback(std::function<void()> &&callback) {
         flushCallbacks.emplace_back(std::forward<decltype(callback)>(callback));
     }

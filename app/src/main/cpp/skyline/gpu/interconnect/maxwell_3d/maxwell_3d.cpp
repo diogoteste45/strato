@@ -227,6 +227,25 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
         std::shared_ptr<TextureView> colorView{};
         std::shared_ptr<TextureView> depthStencilView{};
+        std::shared_ptr<TextureView> fullColorView{};
+        auto flushFullColor = [&] {
+            if (fullColorView) {
+                ctx.executor.AddClearColorSubpass(fullColorView.get(), clearEngineRegisters.colorClearValue);
+                fullColorView.reset();
+            }
+        };
+        auto independentMappings = [](const TextureView &color, const TextureView &depth) {
+            if (color.texture == depth.texture || !color.texture->guest || !depth.texture->guest)
+                return false;
+            for (const auto &a : color.texture->guest->mappings)
+                for (const auto &b : depth.texture->guest->mappings) {
+                    if (!a.valid() || !b.valid()) return false;
+                    if (reinterpret_cast<uintptr_t>(a.begin()) < reinterpret_cast<uintptr_t>(b.end()) &&
+                        reinterpret_cast<uintptr_t>(b.begin()) < reinterpret_cast<uintptr_t>(a.end()))
+                        return false;
+                }
+            return true;
+        };
 
         if (clearSurface.rEnable || clearSurface.gEnable || clearSurface.bEnable || clearSurface.aEnable) {
             if (auto view{activeState.GetColorRenderTargetForClear(ctx, clearSurface.mrtSelect)}) {
@@ -252,7 +271,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
                     clearAttachments.push_back({.aspectMask = view->range.aspectMask, .clearValue = {clearEngineRegisters.colorClearValue}});
                     colorView = view;
                 } else {
-                    ctx.executor.AddClearColorSubpass(&*view, clearEngineRegisters.colorClearValue);
+                    fullColorView = view;
                 }
             }
         }
@@ -272,19 +291,29 @@ namespace skyline::gpu::interconnect::maxwell3d {
                 };
 
                 if (!clearAspectMask) {
+                    flushFullColor();
                     LOGW("Depth stencil RT used in clear lacks depth or stencil aspects"); // TODO: Drop this check after texman rework
                     return;
                 }
 
                 if (needsAttachmentClearCmd(view) || (clearAspectMask != view->range.aspectMask)) { // Subpass clears write to all aspects of the texture, so we can't use them when only one component is enabled
+                    flushFullColor();
                     clearAttachments.push_back({.aspectMask = clearAspectMask, .clearValue = clearValue});
                     depthStencilView = view;
+                } else if (fullColorView &&
+                           fullColorView->texture->dimensions == view->texture->dimensions &&
+                           independentMappings(*fullColorView, *view)) {
+                    ctx.executor.AddClearColorDepthSubpass(fullColorView.get(), view.get(),
+                        clearEngineRegisters.colorClearValue, clearValue);
+                    fullColorView.reset();
                 } else {
+                    flushFullColor();
                     ctx.executor.AddClearDepthStencilSubpass(&*view, clearValue);
                 }
             }
         }
 
+        flushFullColor();
         if (!clearAttachments.empty()) {
             std::array<TextureView *, 1> colorAttachments{colorView ? &*colorView : nullptr};
             ctx.executor.AddSubpass([clearAttachments, clearRects](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &, vk::RenderPass, u32) {
