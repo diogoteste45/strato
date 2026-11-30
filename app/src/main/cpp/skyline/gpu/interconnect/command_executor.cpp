@@ -611,6 +611,10 @@ namespace skyline::gpu::interconnect {
         }
     }
 
+    bool CommandExecutor::MergeFullClearsEnabled() const {
+        return *state.settings->mergeFullClears;
+    }
+
     void CommandExecutor::AddClearColorDepthSubpass(TextureView *color, TextureView *depth,
                                                     const vk::ClearColorValue &colorValue, const vk::ClearDepthStencilValue &depthValue) {
         const vk::Rect2D area{.extent = color->texture->dimensions};

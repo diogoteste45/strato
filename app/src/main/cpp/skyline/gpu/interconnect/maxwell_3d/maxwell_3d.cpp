@@ -301,7 +301,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
                     flushFullColor();
                     clearAttachments.push_back({.aspectMask = clearAspectMask, .clearValue = clearValue});
                     depthStencilView = view;
-                } else if (*ctx.gpu.state.settings->mergeFullClears && fullColorView &&
+                } else if (ctx.executor.MergeFullClearsEnabled() && fullColorView &&
                            fullColorView->texture->dimensions == view->texture->dimensions &&
                            independentMappings(*fullColorView, *view)) {
                     ctx.executor.AddClearColorDepthSubpass(fullColorView.get(), view.get(),

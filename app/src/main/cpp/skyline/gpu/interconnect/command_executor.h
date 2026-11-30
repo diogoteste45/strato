@@ -311,6 +311,7 @@ namespace skyline::gpu::interconnect {
          * @note Any supplied texture should be attached prior and not undergo any persistent layout transitions till execution
          */
         void AddClearDepthStencilSubpass(TextureView *attachment, const vk::ClearDepthStencilValue &value);
+        bool MergeFullClearsEnabled() const;
         void AddClearColorDepthSubpass(TextureView *color, TextureView *depth,
                                        const vk::ClearColorValue &colorValue, const vk::ClearDepthStencilValue &depthValue);
 
