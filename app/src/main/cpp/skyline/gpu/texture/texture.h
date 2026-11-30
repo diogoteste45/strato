@@ -473,6 +473,7 @@ namespace skyline::gpu {
         texture::Format format;
         vk::ImageLayout layout;
         vk::ImageTiling tiling;
+        std::vector<vk::Format> viewFormats; //!< Explicit formats, empty for the legacy path
         vk::ImageCreateFlags flags;
         vk::ImageUsageFlags usage;
         u32 layerCount; //!< The amount of array layers in the image

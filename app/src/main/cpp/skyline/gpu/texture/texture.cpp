@@ -633,7 +633,40 @@ namespace skyline::gpu {
             .pQueueFamilyIndices = &gpu.vkQueueFamilyIndex,
             .initialLayout = layout,
         };
-        backing = tiling != vk::ImageTiling::eLinear ? gpu.memory.AllocateImage(imageCreateInfo) : gpu.memory.AllocateMappedImage(imageCreateInfo);
+        // Start with the core 32-bit color compatibility class. Do not narrow
+        // to the first observed alias: later guest views may need other formats.
+        vk::ImageFormatListCreateInfo formatList{};
+        if (*gpu.state.settings->useMutableFormatList && gpu.traits.supportsImageFormatList &&
+            (flags & vk::ImageCreateFlagBits::eMutableFormat) &&
+            tiling == vk::ImageTiling::eOptimal && format->vkAspect == vk::ImageAspectFlagBits::eColor &&
+            !format->IsCompressed() &&
+            std::string_view(vk::compatibilityClass(format->vkFormat)) ==
+                std::string_view(vk::compatibilityClass(vk::Format::eR8G8B8A8Unorm))) {
+            const auto cls = std::string_view(vk::compatibilityClass(format->vkFormat));
+            for (int i = VK_FORMAT_R4G4_UNORM_PACK8; i <= VK_FORMAT_E5B9G9R9_UFLOAT_PACK32; ++i) {
+                auto candidate = static_cast<vk::Format>(i);
+                if (std::string_view(vk::compatibilityClass(candidate)) == cls)
+                    viewFormats.push_back(candidate);
+            }
+            if (!viewFormats.empty() &&
+                std::find(viewFormats.begin(), viewFormats.end(), format->vkFormat) != viewFormats.end()) {
+                formatList.viewFormatCount = static_cast<uint32_t>(viewFormats.size());
+                formatList.pViewFormats = viewFormats.data();
+                imageCreateInfo.pNext = &formatList;
+                try {
+                    backing = gpu.memory.AllocateImage(imageCreateInfo);
+                    diagnostics::RecordCommand(diagnostics::Command::FormatListImage);
+                } catch (const std::exception &e) {
+                    LOGW("Mutable format list allocation failed; retrying legacy image: {}", e.what());
+                    imageCreateInfo.pNext = nullptr;
+                    viewFormats.clear();
+                }
+            } else {
+                viewFormats.clear();
+            }
+        }
+        if (viewFormats.empty())
+            backing = tiling != vk::ImageTiling::eLinear ? gpu.memory.AllocateImage(imageCreateInfo) : gpu.memory.AllocateMappedImage(imageCreateInfo);
 
         SetupGuestMappings();
     }

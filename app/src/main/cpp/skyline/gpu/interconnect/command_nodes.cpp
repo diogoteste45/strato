@@ -45,8 +45,8 @@ namespace skyline::gpu::interconnect::node {
                     .width = view->texture->dimensions.width,
                     .height = view->texture->dimensions.height,
                     .layerCount = view->range.layerCount,
-                    .viewFormatCount = 1,
-                    .pViewFormats = &view->format->vkFormat,
+                    .viewFormatCount = view->texture->viewFormats.empty() ? 1U : static_cast<u32>(view->texture->viewFormats.size()),
+                    .pViewFormats = view->texture->viewFormats.empty() ? &view->format->vkFormat : view->texture->viewFormats.data(),
                 });
 
             attachmentDescriptions.push_back(vk::AttachmentDescription{
