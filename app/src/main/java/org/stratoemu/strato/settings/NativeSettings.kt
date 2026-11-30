@@ -37,7 +37,7 @@ data class NativeSettings(
     var useDirectMemoryImport : Boolean,
     var forceMaxGpuClocks : Boolean,
     var freeGuestTextureMemory : Boolean,
-    var nativeFifoPacing : Boolean = true,
+    var nativeFifoPacing : Boolean = false,
     var selectiveUploadBarriers : Boolean = true,
     var mergeFullClears : Boolean = true,
     var useSynchronization2 : Boolean = false,
@@ -95,4 +95,25 @@ data class NativeSettings(
      * Updates settings in libskyline during emulation
      */
     external fun updateNative()
+
+    /**
+     * Opt-in A/B presets. Do not override stored preferences, driver selection,
+     * texture quality or guest clocks. These are candidates, not measured gains.
+     */
+    fun applyMeasuredGameProfile(titleId : String?) {
+        when (titleId?.uppercase()) {
+            "0100A5C00D162000" -> {
+                nativeFifoPacing = true
+                forceTripleBuffering = true
+                disableFrameThrottling = false
+                disableShaderCache = false
+            }
+            "0100A250097F0000" -> {
+                nativeFifoPacing = false
+                useMutableFormatList = false
+                useSynchronization2 = false
+                disableShaderCache = false
+            }
+        }
+    }
 }

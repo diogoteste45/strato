@@ -147,7 +147,12 @@
             app:key="free_guest_texture_memory"
             app:title="@string/free_guest_texture_memory" />
         <SwitchPreferenceCompat
-            android:defaultValue="true"
+            android:defaultValue="false"
+            android:summary="Opt-in A/B profiles for Cuphead and FighterZ. Only affects the current session."
+            app:key="use_measured_game_profile"
+            app:title="Experimental game profile" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
             android:summary="Let FIFO pace ordinary one-refresh frames without extra synthetic Android timestamps. Guest timestamps and longer swap intervals are preserved."
             app:key="native_fifo_pacing"
             app:title="Native FIFO pacing" />
