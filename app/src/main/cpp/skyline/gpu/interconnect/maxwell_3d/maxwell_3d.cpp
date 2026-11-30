@@ -240,8 +240,8 @@ namespace skyline::gpu::interconnect::maxwell3d {
             for (const auto &a : color.texture->guest->mappings)
                 for (const auto &b : depth.texture->guest->mappings) {
                     if (!a.valid() || !b.valid()) return false;
-                    if (reinterpret_cast<uintptr_t>(a.begin()) < reinterpret_cast<uintptr_t>(b.end()) &&
-                        reinterpret_cast<uintptr_t>(b.begin()) < reinterpret_cast<uintptr_t>(a.end()))
+                    if (reinterpret_cast<uintptr_t>(a.data()) < reinterpret_cast<uintptr_t>(b.data() + b.size()) &&
+                        reinterpret_cast<uintptr_t>(b.data()) < reinterpret_cast<uintptr_t>(a.data() + a.size()))
                         return false;
                 }
             return true;

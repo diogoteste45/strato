@@ -149,7 +149,8 @@ namespace skyline::gpu::interconnect {
 
                 [&](RenderPassNode &node) {
                     TRACE_EVENT_INSTANT("gpu", "RenderPassNode");
-                    slot->passTimestamps.BeginPass(slot->commandBuffer, node.GetProfile());
+                    if (slot->passTimestamps.IsActive())
+                        slot->passTimestamps.BeginPass(slot->commandBuffer, node.GetProfile());
                     lRenderPass = node(slot->commandBuffer, slot->cycle, gpu);
                     subpassIndex = 0;
                 },

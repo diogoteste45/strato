@@ -42,6 +42,7 @@ namespace skyline::gpu::diagnostics {
             }
             cmd.resetQueryPool(*pool, 0, MaxPasses * 2);
         }
+        bool IsActive() const { return active && count < MaxPasses; }
         void BeginPass(const vk::raii::CommandBuffer &cmd, PassProfile profile) {
             if (!active || count >= MaxPasses) return;
             profiles[count] = profile;
