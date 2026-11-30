@@ -964,8 +964,13 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
             while (bundle.Deserialise(stream)) {
                 lastKnownGoodOffset = stream.tellg();
+                const auto &key = bundle.GetKey<PackedPipelineState>();
+                if (map.find(key) != map.end()) {
+                    jvm.UpdatePipelineLoadingProgress(++compiledCount);
+                    continue;
+                }
                 auto accessor{FilePipelineStateAccessor{bundle}};
-                auto *pipeline{map.emplace(bundle.GetKey<PackedPipelineState>(), std::make_unique<Pipeline>(gpu, accessor, bundle.GetKey<PackedPipelineState>())).first.value().get()};
+                auto *pipeline{map.emplace(key, std::make_unique<Pipeline>(gpu, accessor, bundle.GetKey<PackedPipelineState>())).first.value().get()};
                 #ifdef PIPELINE_STATS
                 auto sharedIt{sharedPipelines.find(pipeline->sourcePackedState.shaderHashes)};
                 if (sharedIt == sharedPipelines.end())
@@ -998,6 +1003,8 @@ namespace skyline::gpu::interconnect::maxwell3d {
             gpu.graphicsPipelineCacheManager->InvalidateAllAfter(static_cast<u64>(lastKnownGoodOffset));
         }
 
+        // Also drain on a corrupt-cache exit: the callback captures locals.
+        gpu.graphicsPipelineAssembler->WaitIdle();
         gpu.graphicsPipelineAssembler->UnregisterCompilationCallback();
         jvm.HidePipelineLoadingScreen();
     }

@@ -46,8 +46,10 @@ namespace skyline::gpu {
         PipelineCacheFileNameHeader expectedFilenameHeader{gpu.traits};
         std::filesystem::path path{std::filesystem::path{pipelineCacheDir} / expectedFilenameHeader.HexDump()};
 
-        if (!std::filesystem::exists(path))
+        if (!std::filesystem::exists(path)) {
+            LOGI("Vulkan pipeline cache cold: {}", path.string());
             return {gpu.vkDevice, vk::PipelineCacheCreateInfo{}};
+        }
 
         std::ifstream stream{path, std::ios::binary};
         if (stream.fail()) {
@@ -74,6 +76,7 @@ namespace skyline::gpu {
             return {gpu.vkDevice, vk::PipelineCacheCreateInfo{}};
         }
 
+        LOGI("Vulkan pipeline cache loaded: {} bytes", readData.size());
         return {gpu.vkDevice, vk::PipelineCacheCreateInfo{
             .initialDataSize = readData.size(),
             .pInitialData = readData.data(),
@@ -281,6 +284,14 @@ namespace skyline::gpu {
     GraphicsPipelineAssembler::~GraphicsPipelineAssembler() {
         // Keep cache, callbacks and pending descriptions alive until workers stop.
         pool.wait_for_tasks();
+        if (completedSinceSave.load(std::memory_order_relaxed)) {
+            try {
+                std::vector<u8> rawData{vkPipelineCache.getData()};
+                SerialisePipelineCache(gpu, pipelineCacheDir, rawData);
+            } catch (const std::exception &e) {
+                LOGW("Final Vulkan pipeline cache save failed: {}", e.what());
+            }
+        }
     }
 
     void GraphicsPipelineAssembler::WaitIdle() {

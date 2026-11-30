@@ -34,7 +34,9 @@ namespace skyline::gpu {
             if (writeQueue.empty())
                 stream.flush();
 
-            writeCondition.wait(lock, [this] { return !writeQueue.empty(); });
+            writeCondition.wait(lock, [this] { return stopWriter || !writeQueue.empty(); });
+            if (stopWriter && writeQueue.empty())
+                break;
             auto bundle{std::move(writeQueue.front())};
             writeQueue.pop();
             lock.unlock();
@@ -56,7 +58,7 @@ namespace skyline::gpu {
 
         PipelineCacheFileHeader header{};
         stream.read(reinterpret_cast<char *>(&header), sizeof(PipelineCacheFileHeader));
-        return header.IsValid();
+        return static_cast<bool>(stream) && header.IsValid();
     }
 
     void PipelineCacheManager::MergeStaging() {
@@ -66,7 +68,7 @@ namespace skyline::gpu {
 
         PipelineCacheFileHeader stagingHeader{};
         stagingStream.read(reinterpret_cast<char *>(&stagingHeader), sizeof(PipelineCacheFileHeader));
-        if (!stagingHeader.IsValid()) {
+        if (!stagingStream || !stagingHeader.IsValid()) {
             LOGW("Discarding invalid pipeline cache staging file");
             return;
         }
@@ -109,6 +111,16 @@ namespace skyline::gpu {
         writerThread = std::thread(&PipelineCacheManager::Run, this);
     }
 
+    PipelineCacheManager::~PipelineCacheManager() {
+        {
+            std::scoped_lock lock{writeMutex};
+            stopWriter = true;
+        }
+        writeCondition.notify_one();
+        if (writerThread.joinable())
+            writerThread.join();
+    }
+
     void PipelineCacheManager::QueueWrite(std::unique_ptr<interconnect::PipelineStateBundle> bundle) {
         std::scoped_lock lock{writeMutex};
         writeQueue.emplace(std::move(bundle));
@@ -122,7 +134,7 @@ namespace skyline::gpu {
 
         PipelineCacheFileHeader header{};
         mainStream.read(reinterpret_cast<char *>(&header), sizeof(PipelineCacheFileHeader));
-        if (!header.IsValid())
+        if (!stream || !header.IsValid())
             throw exception("Pipeline cache main file corrupted at runtime!");
 
         return {std::move(mainStream), header.count};
