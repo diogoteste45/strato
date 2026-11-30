@@ -921,11 +921,9 @@ namespace skyline::gpu {
                 waitSemaphores.push_back(extraWaitSemaphore);
 
             return gpu.scheduler.Submit([&](vk::raii::CommandBuffer &commandBuffer) {
-                boost::container::small_vector<vk::ImageMemoryBarrier, 2> beforeCopy;
-                boost::container::small_vector<vk::ImageMemoryBarrier, 2> afterCopy;
                 auto sourceBacking{source->GetBacking()};
                 if (source->layout != vk::ImageLayout::eTransferSrcOptimal) {
-                    beforeCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = sourceBacking,
                         .srcAccessMask = vk::AccessFlagBits::eMemoryWrite,
                         .dstAccessMask = vk::AccessFlagBits::eTransferRead,
@@ -939,7 +937,7 @@ namespace skyline::gpu {
 
                 auto destinationBacking{GetBacking()};
                 if (layout != vk::ImageLayout::eTransferDstOptimal) {
-                    beforeCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = destinationBacking,
                         .srcAccessMask = vk::AccessFlagBits::eMemoryRead,
                         .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
@@ -953,9 +951,6 @@ namespace skyline::gpu {
                     if (layout == vk::ImageLayout::eUndefined)
                         layout = vk::ImageLayout::eTransferDstOptimal;
                 }
-
-                if (!beforeCopy.empty())
-                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, beforeCopy);
 
                 vk::ImageSubresourceLayers subresourceLayers{
                     .aspectMask = subresource.aspectMask,
@@ -991,7 +986,7 @@ namespace skyline::gpu {
                 }
 
                 if (layout != vk::ImageLayout::eTransferDstOptimal)
-                    afterCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = destinationBacking,
                         .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
                         .dstAccessMask = vk::AccessFlagBits::eMemoryRead,
@@ -1003,18 +998,16 @@ namespace skyline::gpu {
                         });
 
                 if (source->layout != vk::ImageLayout::eTransferSrcOptimal)
-                    afterCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = sourceBacking,
                         .srcAccessMask = vk::AccessFlagBits::eTransferRead,
-                        .dstAccessMask = vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite,
+                        .dstAccessMask = vk::AccessFlagBits::eMemoryWrite,
                         .oldLayout = vk::ImageLayout::eTransferSrcOptimal,
                         .newLayout = source->layout,
                         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                         .subresourceRange = subresource,
                         });
-                if (!afterCopy.empty())
-                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, afterCopy);
             }, waitSemaphores, span<vk::Semaphore>{signalSemaphore});
         }};
 

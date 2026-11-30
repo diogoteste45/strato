@@ -635,9 +635,8 @@ namespace skyline::gpu::interconnect {
                 texture->UpdateRenderPassUsage(0, texture::RenderPassUsage::None);
             }
 
-            // With no attached textures there were no texture sync commands between the barriers.
-            if (!attachedTextures.empty() || !preserveAttachedTextures.empty())
-                RecordFullBarrier(slot->commandBuffer);
+            // Wait on texture syncs to finish before beginning the cmdbuf
+            RecordFullBarrier(slot->commandBuffer);
         }
 
         for (const auto &attachedBuffer : ranges::views::concat(attachedBuffers, preserveAttachedBuffers)) {

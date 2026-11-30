@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <algorithm>
+#include <chrono>
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <android/choreographer.h>
 #include <common/settings.h>
@@ -94,19 +97,35 @@ namespace skyline::gpu {
     }
 
     void PresentationEngine::PresentFrame(const PresentableFrame &frame) {
+        using Clock = std::chrono::steady_clock;
+        auto ms = [](Clock::duration d) {
+            return std::chrono::duration<double, std::milli>(d).count();
+        };
+        const auto frameBegin = Clock::now();
+        struct FrameStats {
+            Clock::time_point windowBegin{};
+            Clock::time_point previousEnd{};
+            unsigned frames{};
+            double surface{}, guest{}, host{}, acquire{}, sync{}, copy{}, present{}, total{}, gap{}, maxInterval{};
+        };
+        // PresentFrame runs on the presentation thread; no locks or I/O per sample.
+        static thread_local FrameStats stats;
+        if (!stats.frames)
+            stats.windowBegin = frameBegin;
         std::unique_lock lock(mutex);
         surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
+        const auto surfaceReady = Clock::now();
 
         {
             TRACE_EVENT("gpu", "PresentGuestFenceWait");
             frame.fence.Wait(state.soc->host1x);
         }
 
+        const auto guestReady = Clock::now();
         std::scoped_lock textureLock(*frame.textureView);
 
         auto texture{frame.textureView->texture};
-        const bool recreateSwapchain{!vkSwapchain || frame.textureView->format != swapchainFormat || texture->dimensions != swapchainExtent};
-        if (recreateSwapchain)
+        if (frame.textureView->format != swapchainFormat || texture->dimensions != swapchainExtent)
             UpdateSwapchain(frame.textureView->format, texture->dimensions);
 
         int result;
@@ -122,11 +141,9 @@ namespace skyline::gpu {
             windowScalingMode = frame.scalingMode;
         }
 
-        if (recreateSwapchain || frame.transform != windowTransform) {
-            if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(frame.transform))))
-                throw exception("Setting the buffer transform to '{}' failed with {}", ToString(frame.transform), result);
-            windowTransform = frame.transform;
-        }
+        if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(frame.transform))))
+            throw exception("Setting the buffer transform to '{}' failed with {}", ToString(frame.transform), result);
+        windowTransform = frame.transform;
 
         auto &acquireSemaphore{acquireSemaphores[frameIndex]};
         auto &frameFence{frameFences[frameIndex]};
@@ -135,6 +152,7 @@ namespace skyline::gpu {
             frameFence->Wait();
         }
 
+        const auto hostReady = Clock::now();
         frameIndex = (frameIndex + 1) % swapchainImageCount;
 
         std::pair<vk::Result, u32> nextImage;
@@ -145,12 +163,15 @@ namespace skyline::gpu {
                 throw exception("vkAcquireNextImageKHR returned an unhandled result '{}'", vk::to_string(nextImage.first));
         }
 
+        const auto imageReady = Clock::now();
         auto &nextImageTexture{images.at(nextImage.second)};
         auto &presentSemaphore{presentSemaphores[nextImage.second]};
 
+        auto syncReady = imageReady;
         {
             TRACE_EVENT("gpu", "PresentTextureCopy");
             texture->SynchronizeHost();
+            syncReady = Clock::now();
             nextImageTexture->CopyFrom(texture, *acquireSemaphore, *presentSemaphore, swapchainFormat, vk::ImageSubresourceRange{
                 .aspectMask = vk::ImageAspectFlagBits::eColor,
                 .levelCount = 1,
@@ -158,6 +179,7 @@ namespace skyline::gpu {
             });
         }
 
+        const auto copyReady = Clock::now();
         frameFence = nextImageTexture->cycle;
 
         auto getMonotonicNsNow{[]() -> i64 {
@@ -212,6 +234,35 @@ namespace skyline::gpu {
                 .waitSemaphoreCount = 1,
                 .pWaitSemaphores = &*presentSemaphore,
             }); // We don't care about suboptimal images as they are caused by not respecting the transform hint, we handle transformations externally
+        }
+
+        const auto frameEnd = Clock::now();
+        const double gap = stats.previousEnd == Clock::time_point{} ? 0.0 : ms(frameBegin - stats.previousEnd);
+        const double total = ms(frameEnd - frameBegin);
+        stats.previousEnd = frameEnd;
+        stats.frames++;
+        stats.surface += ms(surfaceReady - frameBegin);
+        stats.guest += ms(guestReady - surfaceReady);
+        stats.host += ms(hostReady - guestReady);
+        stats.acquire += ms(imageReady - hostReady);
+        stats.sync += ms(syncReady - imageReady);
+        stats.copy += ms(copyReady - syncReady);
+        stats.present += ms(frameEnd - copyReady);
+        stats.total += total;
+        stats.gap += gap;
+        stats.maxInterval = std::max(stats.maxInterval, gap + total);
+        const double elapsed = ms(frameEnd - stats.windowBegin);
+        if (elapsed >= 2000.0) {
+            const double n = stats.frames;
+            __android_log_print(ANDROID_LOG_INFO, "StratoFrame",
+                "frames=%u submit_fps=%.2f size=%ux%u surface_ms=%.2f guest_fence_ms=%.2f host_setup_fence_ms=%.2f acquire_ms=%.2f sync_host_ms=%.2f copy_submit_ms=%.2f present_setup_queue_ms=%.2f total_ms=%.2f gap_ms=%.2f max_interval_ms=%.2f",
+                stats.frames, n * 1000.0 / elapsed,
+                static_cast<unsigned>(texture->dimensions.width), static_cast<unsigned>(texture->dimensions.height),
+                stats.surface/n, stats.guest/n, stats.host/n, stats.acquire/n, stats.sync/n,
+                stats.copy/n, stats.present/n, stats.total/n, stats.gap/n, stats.maxInterval);
+            // Keep the last completion for the next window's inter-frame gap.
+            stats = FrameStats{};
+            stats.previousEnd = frameEnd;
         }
 
         timestamp = (timestamp && !*state.settings->disableFrameThrottling) ? timestamp : getMonotonicNsNow(); // We tie FPS to the submission time rather than presentation timestamp, if we don't have the presentation timestamp available or if frame throttling is disabled as we want the maximum measured FPS to not be restricted to the refresh rate
@@ -389,7 +440,7 @@ namespace skyline::gpu {
             if (windowScalingMode != NativeWindowScalingMode::ScaleToWindow && (result = window->perform(window, NATIVE_WINDOW_SET_SCALING_MODE, static_cast<i32>(windowScalingMode))))
                 throw exception("Setting the layer scaling mode to '{}' failed with {}", ToString(windowScalingMode), result);
 
-            if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(windowTransform))))
+            if (windowTransform != NativeWindowTransform::Identity && (result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(windowTransform))))
                 throw exception("Setting the buffer transform to '{}' failed with {}", ToString(windowTransform), result);
 
             if ((result = window->perform(window, NATIVE_WINDOW_ENABLE_FRAME_TIMESTAMPS, true)))
