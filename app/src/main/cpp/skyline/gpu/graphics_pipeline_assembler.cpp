@@ -250,7 +250,10 @@ namespace skyline::gpu {
             if (compilationCallback)
                 compilationCallback();
         }
-        if ((completedSinceSave.fetch_add(1, std::memory_order_relaxed) + 1) % 128 == 0)
+        const auto completed = completedSinceSave.fetch_add(1, std::memory_order_relaxed) + 1;
+        // Persist small sessions too: Android can terminate the process without
+        // running C++ destructors. Keep checkpoint I/O off the recording thread.
+        if (completed == 1 || completed == 8 || completed % 32 == 0)
             SavePipelineCache();
 
         return pipeline;
@@ -277,7 +280,12 @@ namespace skyline::gpu {
             return std::prev(compilePendingDescs.end());
         }()};
 
-        auto pipelineFuture{pool.submit(&GraphicsPipelineAssembler::AssemblePipeline, this, descIt, *pipelineLayout)};
+        const auto queuedAt = std::chrono::steady_clock::now();
+        auto pipelineFuture{pool.submit([this, descIt, layout = *pipelineLayout, queuedAt]() {
+            diagnostics::RecordStage(diagnostics::Stage::PipelineQueue,
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - queuedAt).count());
+            return AssemblePipeline(descIt, layout);
+        })};
         return CompiledPipeline{std::move(descriptorSetLayout), std::move(pipelineLayout), std::move(pipelineFuture)};
     }
 
@@ -299,10 +307,16 @@ namespace skyline::gpu {
     }
 
     void GraphicsPipelineAssembler::SavePipelineCache() {
+        if (!completedSinceSave.load(std::memory_order_relaxed))
+            return; // Don't create/replace a cache with an empty warm-up.
         std::ignore = pool.submit([this] () {
-            std::scoped_lock lock{cacheSaveMutex};
-            std::vector<u8> rawData{vkPipelineCache.getData()};
-            SerialisePipelineCache(gpu, pipelineCacheDir, rawData);
+            try {
+                std::scoped_lock lock{cacheSaveMutex};
+                std::vector<u8> rawData{vkPipelineCache.getData()};
+                SerialisePipelineCache(gpu, pipelineCacheDir, rawData);
+            } catch (const std::exception &e) {
+                LOGW("Vulkan pipeline cache checkpoint failed: {}", e.what());
+            }
         });
     }
 

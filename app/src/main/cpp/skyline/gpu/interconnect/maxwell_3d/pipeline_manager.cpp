@@ -1015,7 +1015,8 @@ namespace skyline::gpu::interconnect::maxwell3d {
             gpu.graphicsPipelineAssembler->WaitIdle();
             LOGI("Loaded {} graphics pipelines in {}ms", map.size(), (util::GetTimeNs() - startTime) / constant::NsInMillisecond);
 
-            gpu.graphicsPipelineAssembler->SavePipelineCache();
+            if (!map.empty())
+                gpu.graphicsPipelineAssembler->SavePipelineCache();
 
             #ifdef PIPELINE_STATS
             for (auto &[key, list] : sharedPipelines) {

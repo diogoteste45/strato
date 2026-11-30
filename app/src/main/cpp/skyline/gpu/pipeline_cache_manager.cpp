@@ -28,6 +28,10 @@ namespace skyline::gpu {
         std::ofstream stream{stagingPath, std::ios::binary | std::ios::trunc};
         PipelineCacheFileHeader header{};
         stream.write(reinterpret_cast<const char *>(&header), sizeof(PipelineCacheFileHeader));
+        if (!stream) {
+            LOGW("Could not open pipeline state staging cache");
+            return;
+        }
 
         while (true) {
             std::unique_lock lock(writeMutex);
@@ -49,7 +53,16 @@ namespace skyline::gpu {
             stream.seekp(0, std::ios_base::beg);
             stream.write(reinterpret_cast<const char *>(&header), sizeof(PipelineCacheFileHeader));
             stream.seekp(savedPosition);
+            // Flush complete bundles even when the producer queue never empties.
+            if (header.count <= 8 || header.count % 16 == 0)
+                stream.flush();
+            if (!stream) {
+                LOGW("Pipeline state staging write failed after {} entries", header.count);
+                return;
+            }
         }
+        stream.flush();
+        LOGI("Pipeline state staging checkpoint: {} entries", header.count);
     }
 
     bool PipelineCacheManager::ValidateHeader(std::ifstream &stream) {
