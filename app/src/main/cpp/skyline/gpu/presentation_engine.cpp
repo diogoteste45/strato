@@ -263,7 +263,7 @@ namespace skyline::gpu {
                 static_cast<unsigned>(texture->dimensions.width), static_cast<unsigned>(texture->dimensions.height),
                 stats.surface/n, stats.guest/n, stats.host/n, stats.acquire/n, stats.sync/n,
                 stats.copy/n, stats.present/n, stats.total/n, stats.gap/n, stats.maxInterval);
-            diagnostics::WriteFrameSample(sample);
+            diagnostics::WriteFrameSample(sample, stats.frames);
             __android_log_write(ANDROID_LOG_INFO, "StratoFrame", sample);
             // Keep the last completion for the next window's inter-frame gap.
             stats = FrameStats{};

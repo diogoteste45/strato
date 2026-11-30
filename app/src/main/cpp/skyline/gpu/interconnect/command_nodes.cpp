@@ -320,6 +320,7 @@ namespace skyline::gpu::interconnect::node {
         if (!useImagelessFramebuffer)
             renderPassBeginInfo.unlink<vk::RenderPassAttachmentBeginInfo>();
 
+        diagnostics::RecordRenderArea(renderArea.extent.width, renderArea.extent.height);
         diagnostics::RecordCommand(diagnostics::Command::RenderPass);
         commandBuffer.beginRenderPass(renderPassBeginInfo.get<vk::RenderPassBeginInfo>(), vk::SubpassContents::eInline);
 

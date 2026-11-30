@@ -36,6 +36,7 @@ namespace skyline::gpu::diagnostics {
         std::mutex passMutex;
         std::vector<PassStats> passStats;
         uint64_t droppedPassSamples{};
+        Counter maxRenderExtent{}, renderPixels{};
         uint64_t Take(Counter &counter) { return counter.exchange(0, std::memory_order_relaxed); }
         void Add(Counter &counter, uint64_t n = 1) { counter.fetch_add(n, std::memory_order_relaxed); }
         uint64_t Elapsed(Clock::time_point start) {
@@ -149,7 +150,7 @@ namespace skyline::gpu::diagnostics {
         realGipa = original;
         reportFile = reportPath;
         if (auto *f = std::fopen(reportFile.c_str(),"w")) {
-            std::fputs("Strato Vulkan wrapper v7: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; CPU counters are host timings; gpu_copy/gpu_render are device timestamp intervals on completed slots.\n",f);
+            std::fputs("Strato Vulkan wrapper v8: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; CPU counters are host timings; gpu_copy/gpu_render are device timestamp intervals on completed slots.\n",f);
             std::fclose(f);
         }
         return &GetInstanceProcAddr;
@@ -197,7 +198,18 @@ namespace skyline::gpu::diagnostics {
         s.dstFence += destinationFence; s.sema += semaphoreWait; s.scheduler += scheduler; s.finish += finish;
     }
 
-    void WriteFrameSample(const char *frameSample) {
+    void RecordRenderArea(uint32_t width, uint32_t height) {
+        const uint64_t extent = (uint64_t{width} << 32) | height;
+        const uint64_t pixels = uint64_t{width} * height;
+        Add(renderPixels, pixels);
+        auto old = maxRenderExtent.load(std::memory_order_relaxed);
+        while (uint64_t{old >> 32} * static_cast<uint32_t>(old) < pixels &&
+            !maxRenderExtent.compare_exchange_weak(old, extent, std::memory_order_relaxed)) {}
+    }
+
+    void WriteFrameSample(const char *frameSample, uint32_t frames) {
+        const auto extent = Take(maxRenderExtent), pixels = Take(renderPixels);
+        const double frameCount = frames ? frames : 1;
         auto d=Take(draws), ix=Take(indexed), ds=Take(dispatches), ba=Take(barriers), ib=Take(imageBarriers),
             bb=Take(bufferBarriers), rp=Take(passes), cp=Take(copies), bl=Take(blits), su=Take(submissions),
             pr=Take(presents), sn=Take(submitNs), pn=Take(presentNs), gp=Take(graphicsPipelines),
@@ -230,6 +242,10 @@ namespace skyline::gpu::diagnostics {
                 (unsigned long long)core[0],(unsigned long long)core[1],(unsigned long long)core[2],
                 (unsigned long long)core[3],(unsigned long long)core[4],(unsigned long long)core[5],
                 static_cast<unsigned>(su!=0 || pr!=0 || d!=0 || ix!=0), (unsigned long long)core[6], (unsigned long long)core[7], (unsigned long long)core[8], (unsigned long long)core[9], (unsigned long long)core[10], (unsigned long long)core[11], (unsigned long long)core[12], (unsigned long long)core[13]);
+            std::fprintf(f,"quality max_render_area=%ux%u render_area_pixels_per_frame=%.0f renderpasses_per_frame=%.2f full_barriers_per_frame=%.2f upload_barriers_per_frame=%.2f submits_per_frame=%.2f pipeline_create_calls_per_frame=%.3f framegen=unimplemented gpu_interp_ms=unavailable\n",
+                static_cast<unsigned>(extent >> 32), static_cast<unsigned>(extent),
+                pixels/frameCount, core[2]/frameCount, core[3]/frameCount, core[10]/frameCount, core[4]/frameCount,
+                counts[static_cast<unsigned>(Stage::PipelineCompile)]/frameCount);
             const double n=stages.count ? stages.count : 1;
             std::fprintf(f,"copy_detail samples=%u dst_submit_ms=%.3f src_submit_ms=%.3f backing_ms=%.3f dst_fence_ms=%.3f semaphore_wait_ms=%.3f scheduler_ms=%.3f finish_ms=%.3f\n",
                 stages.count, stages.dstSubmit/n,stages.srcSubmit/n,stages.backing/n,stages.dstFence/n,

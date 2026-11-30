@@ -28,5 +28,6 @@ namespace skyline::gpu::diagnostics {
     };
     void RecordPassTiming(uint32_t ordinal, PassProfile profile, uint64_t ns);
     void WriteDriverInfo(const VkPhysicalDeviceProperties &properties, VkDriverId driverId, const char *driverName);
-    void WriteFrameSample(const char *frameSample);
+    void RecordRenderArea(uint32_t width, uint32_t height);
+    void WriteFrameSample(const char *frameSample, uint32_t frames);
 }
