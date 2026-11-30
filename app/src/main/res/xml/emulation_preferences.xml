@@ -156,6 +156,16 @@
             app:title="Merge independent full clears" />
         <SwitchPreferenceCompat
             android:defaultValue="false"
+            android:summary="Prefer the fastest allowed CPU cores for Vulkan command recording. Restart emulation."
+            app:key="record_thread_affinity"
+            app:title="Recording thread affinity (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Use Android performance hints for the recording thread if supported. Restart emulation."
+            app:key="record_performance_hint"
+            app:title="Android performance hints (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
             android:summary="Experimental 32-bit color format lists. Restart emulation."
             app:key="use_mutable_format_list"
             app:title="Mutable image format lists (experimental)" />

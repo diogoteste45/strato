@@ -2,9 +2,8 @@
 // Copyright © 2021 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <chrono>
-#ifdef STRATO_PIN_RECORD_THREAD
 #include <common/performance_affinity.h>
-#endif
+#include <common/record_performance_hint.h>
 #include <condition_variable>
 #include <mutex>
 #include <range/v3/view.hpp>
@@ -211,18 +210,25 @@ namespace skyline::gpu::interconnect {
         if (int result{pthread_setname_np(pthread_self(), "Sky-CmdRecord")})
             LOGW("Failed to set the thread name: {}", strerror(result));
         AsyncLogger::UpdateTag();
+        if (*state.settings->recordThreadAffinity
 #ifdef STRATO_PIN_RECORD_THREAD
-        LOGI("Experimental recording affinity applied: {}", performance::PreferFastAllowedCores());
+            || true
 #endif
+        )
+            LOGI("Experimental recording affinity applied: {}", performance::PreferFastAllowedCores());
+        performance::RecordPerformanceHint hint{*state.settings->recordPerformanceHint};
+        LOGI("Recording ADPF session active: {}", hint.Active());
 
         try {
-            incoming.Process([this, renderDocApi, &gpu](Slot *slot) {
+            incoming.Process([this, renderDocApi, &gpu, &hint](Slot *slot) {
                 idle = false;
                 VkInstance instance{*gpu.vkInstance};
                 if (renderDocApi && slot->capture)
                     renderDocApi->StartFrameCapture(RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(instance), nullptr);
 
+                const auto started = std::chrono::steady_clock::now();
                 ProcessSlot(slot);
+                hint.Report(std::chrono::steady_clock::now() - started);
 
                 if (renderDocApi && slot->capture)
                     renderDocApi->EndFrameCapture(RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(instance), nullptr);
