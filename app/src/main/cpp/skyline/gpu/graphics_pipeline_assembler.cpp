@@ -241,10 +241,14 @@ namespace skyline::gpu {
             for (auto &shaderStage : pipelineDescIt->shaderStages)
                 (*gpu.vkDevice).destroyShaderModule(shaderStage.module, nullptr,  *gpu.vkDevice.getDispatcher());
 
-        std::scoped_lock lock{mutex};
-        compilePendingDescs.erase(pipelineDescIt);
-        if (compilationCallback)
-            compilationCallback();
+        {
+            std::scoped_lock lock{mutex};
+            compilePendingDescs.erase(pipelineDescIt);
+            if (compilationCallback)
+                compilationCallback();
+        }
+        if ((completedSinceSave.fetch_add(1, std::memory_order_relaxed) + 1) % 128 == 0)
+            SavePipelineCache();
 
         return pipeline;
     }
@@ -272,6 +276,11 @@ namespace skyline::gpu {
 
         auto pipelineFuture{pool.submit(&GraphicsPipelineAssembler::AssemblePipeline, this, descIt, *pipelineLayout)};
         return CompiledPipeline{std::move(descriptorSetLayout), std::move(pipelineLayout), std::move(pipelineFuture)};
+    }
+
+    GraphicsPipelineAssembler::~GraphicsPipelineAssembler() {
+        // Keep cache, callbacks and pending descriptions alive until workers stop.
+        pool.wait_for_tasks();
     }
 
     void GraphicsPipelineAssembler::WaitIdle() {

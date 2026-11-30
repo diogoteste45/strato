@@ -113,7 +113,7 @@ namespace skyline::gpu {
         // PresentFrame runs on the presentation thread; no locks or I/O per sample.
         static thread_local FrameStats stats;
         if (!stats.frames)
-            stats.windowBegin = frameBegin;
+            stats.windowBegin = stats.previousEnd == Clock::time_point{} ? frameBegin : stats.previousEnd;
         std::unique_lock lock(mutex);
         surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
         const auto surfaceReady = Clock::now();
@@ -158,12 +158,11 @@ namespace skyline::gpu {
         frameIndex = (frameIndex + 1) % swapchainImageCount;
 
         std::pair<vk::Result, u32> nextImage;
-        while (nextImage = vkSwapchain->acquireNextImage(std::numeric_limits<u64>::max(), *acquireSemaphore, {}), nextImage.first != vk::Result::eSuccess) [[unlikely]] {
-            if (nextImage.first == vk::Result::eSuboptimalKHR)
-                surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
-            else
-                throw exception("vkAcquireNextImageKHR returned an unhandled result '{}'", vk::to_string(nextImage.first));
-        }
+        nextImage = vkSwapchain->acquireNextImage(std::numeric_limits<u64>::max(), *acquireSemaphore, {});
+        // SUBOPTIMAL still acquires an image and signals the semaphore.
+        // Reacquiring with the same semaphore violates its lifetime rules.
+        if (nextImage.first != vk::Result::eSuccess && nextImage.first != vk::Result::eSuboptimalKHR)
+            throw exception("vkAcquireNextImageKHR returned an unhandled result '{}'", vk::to_string(nextImage.first));
 
         const auto imageReady = Clock::now();
         auto &nextImageTexture{images.at(nextImage.second)};
