@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <algorithm>
+#include <mutex>
+#include <vector>
 
 namespace skyline::gpu::diagnostics {
     namespace {
@@ -25,6 +28,14 @@ namespace skyline::gpu::diagnostics {
         thread_local CopyStages copyStages;
         struct StageStats { Counter count{}, ns{}; };
         std::array<StageStats, static_cast<unsigned>(Stage::Count)> stageStats{};
+        struct PassStats {
+            uint32_t ordinal{};
+            PassProfile profile{};
+            uint64_t count{}, totalNs{}, maxNs{};
+        };
+        std::mutex passMutex;
+        std::vector<PassStats> passStats;
+        uint64_t droppedPassSamples{};
         uint64_t Take(Counter &counter) { return counter.exchange(0, std::memory_order_relaxed); }
         void Add(Counter &counter, uint64_t n = 1) { counter.fetch_add(n, std::memory_order_relaxed); }
         uint64_t Elapsed(Clock::time_point start) {
@@ -154,6 +165,21 @@ namespace skyline::gpu::diagnostics {
         }
     }
 
+    void RecordPassTiming(uint32_t ordinal, PassProfile profile, uint64_t ns) {
+        std::scoped_lock lock{passMutex};
+        auto it = std::find_if(passStats.begin(), passStats.end(), [&](const PassStats &p) {
+            return p.ordinal == ordinal && p.profile == profile;
+        });
+        if (it == passStats.end()) {
+            if (passStats.size() >= 128) { ++droppedPassSamples; return; }
+            passStats.push_back(PassStats{ordinal, profile, 1, ns, ns});
+        } else {
+            ++it->count;
+            it->totalNs += ns;
+            it->maxNs = std::max(it->maxNs, ns);
+        }
+    }
+
     void RecordStage(Stage stage, uint64_t nanoseconds) {
         auto &sample=stageStats[static_cast<unsigned>(stage)];
         Add(sample.ns,nanoseconds); Add(sample.count);
@@ -180,6 +206,17 @@ namespace skyline::gpu::diagnostics {
         for (unsigned i=0;i<core.size();++i) core[i]=Take(direct[i]);
         std::array<uint64_t, static_cast<unsigned>(Stage::Count)> counts{}, times{};
         for (unsigned i=0;i<counts.size();++i) { counts[i]=Take(stageStats[i].count); times[i]=Take(stageStats[i].ns); }
+        std::vector<PassStats> passSnapshot;
+        uint64_t dropped{};
+        {
+            std::scoped_lock lock{passMutex};
+            passSnapshot.swap(passStats);
+            dropped = droppedPassSamples;
+            droppedPassSamples = 0;
+        }
+        std::sort(passSnapshot.begin(), passSnapshot.end(), [](const PassStats &a, const PassStats &b) {
+            return a.totalNs > b.totalNs;
+        });
         auto stages=copyStages;
         copyStages={};
         if (auto *f=std::fopen(reportFile.c_str(),"a")) {
@@ -202,6 +239,13 @@ namespace skyline::gpu::diagnostics {
             for (unsigned i=0;i<counts.size();++i)
                 std::fprintf(f," %s_count=%llu %s_avg_ms=%.3f",names[i],(unsigned long long)counts[i],names[i],counts[i] ? times[i]/(1e6*counts[i]) : 0.0);
             std::fputc('\n',f);
+            std::fprintf(f,"renderpass_profile sampled_slots_stride=16 groups=%zu dropped=%llu\n", passSnapshot.size(), (unsigned long long)dropped);
+            for (size_t i = 0; i < std::min<size_t>(12, passSnapshot.size()); ++i) {
+                const auto &p = passSnapshot[i];
+                std::fprintf(f,"gpu_pass slot_ordinal=%u size=%ux%u attachments=%u loads=%u clears=%u stores=%u samples=%llu avg_ms=%.3f max_ms=%.3f\n",
+                    p.ordinal,p.profile.width,p.profile.height,p.profile.attachments,p.profile.loads,p.profile.clears,p.profile.stores,
+                    (unsigned long long)p.count,p.totalNs/(1e6*p.count),p.maxNs/1e6);
+            }
             std::fclose(f);
         }
     }

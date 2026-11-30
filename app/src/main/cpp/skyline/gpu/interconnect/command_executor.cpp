@@ -61,6 +61,7 @@ namespace skyline::gpu::interconnect {
           fence{gpu.vkDevice, vk::FenceCreateInfo{ .flags = vk::FenceCreateFlagBits::eSignaled }},
           semaphore{gpu.vkDevice, vk::SemaphoreCreateInfo{}},
           timestamps{gpu.vkDevice, gpu.vkPhysicalDevice, gpu.vkQueueFamilyIndex, diagnostics::Stage::GpuRender},
+          passTimestamps{gpu.vkDevice, gpu.vkPhysicalDevice, gpu.vkQueueFamilyIndex},
           cycle{std::make_shared<FenceCycle>(gpu.vkDevice, *fence, *semaphore, true)},
           nodes{allocator},
           pendingPostRenderPassNodes{allocator} {
@@ -73,6 +74,7 @@ namespace skyline::gpu::interconnect {
           fence{std::move(other.fence)},
           semaphore{std::move(other.semaphore)},
           timestamps{std::move(other.timestamps)},
+          passTimestamps{std::move(other.passTimestamps)},
           cycle{std::move(other.cycle)},
           allocator{std::move(other.allocator)},
           nodes{std::move(other.nodes)},
@@ -84,6 +86,7 @@ namespace skyline::gpu::interconnect {
 
         cycle->Wait();
         timestamps.Read();
+        passTimestamps.Read();
         cycle = std::make_shared<FenceCycle>(*cycle);
         if (util::GetTimeNs() - startTime > GrowThresholdNs)
             didWait = true;
@@ -117,6 +120,7 @@ namespace skyline::gpu::interconnect {
 
         {
         diagnostics::ScopedStage timer{diagnostics::Stage::RecordSlot};
+        slot->passTimestamps.Prepare(slot->commandBuffer);
         using namespace node;
         for (NodeVariant &node : slot->nodes) {
             std::visit(VariantVisitor{
@@ -145,6 +149,7 @@ namespace skyline::gpu::interconnect {
 
                 [&](RenderPassNode &node) {
                     TRACE_EVENT_INSTANT("gpu", "RenderPassNode");
+                    slot->passTimestamps.BeginPass(slot->commandBuffer, node.GetProfile());
                     lRenderPass = node(slot->commandBuffer, slot->cycle, gpu);
                     subpassIndex = 0;
                 },
@@ -168,6 +173,7 @@ namespace skyline::gpu::interconnect {
                 [&](RenderPassEndNode &node) {
                     TRACE_EVENT_INSTANT("gpu", "RenderPassEndNode");
                     node(slot->commandBuffer, slot->cycle, gpu);
+                    slot->passTimestamps.EndPass(slot->commandBuffer);
                 },
             }, node);
             #undef NODE
@@ -180,6 +186,7 @@ namespace skyline::gpu::interconnect {
 
         gpu.scheduler.SubmitCommandBuffer(slot->commandBuffer, slot->cycle);
         slot->timestamps.Submitted();
+        slot->passTimestamps.Submitted();
 
         slot->nodes.clear();
         slot->allocator.Reset();

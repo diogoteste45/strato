@@ -4,6 +4,7 @@
 #pragma once
 
 #include <gpu.h>
+#include <gpu/vulkan_wrapper.h>
 
 namespace skyline::gpu::interconnect::node {
     /**
@@ -55,6 +56,7 @@ namespace skyline::gpu::interconnect::node {
         std::vector<vk::ClearValue> clearValues;
 
         RenderPassNode(vk::Rect2D renderArea);
+        diagnostics::PassProfile GetProfile() const;
 
         /**
          * @note Any preservation of attachments from previous subpasses is automatically handled by this

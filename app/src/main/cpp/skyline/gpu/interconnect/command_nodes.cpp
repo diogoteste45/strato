@@ -9,6 +9,28 @@
 namespace skyline::gpu::interconnect::node {
     RenderPassNode::RenderPassNode(vk::Rect2D renderArea) : renderArea{renderArea} {}
 
+    diagnostics::PassProfile RenderPassNode::GetProfile() const {
+        diagnostics::PassProfile profile{renderArea.extent.width, renderArea.extent.height,
+            static_cast<uint32_t>(attachmentDescriptions.size())};
+        for (const auto &a : attachmentDescriptions) {
+            // Count stencil separately only for formats that contain it.
+            const bool stencil = a.format == vk::Format::eS8Uint ||
+                a.format == vk::Format::eD16UnormS8Uint || a.format == vk::Format::eD24UnormS8Uint ||
+                a.format == vk::Format::eD32SfloatS8Uint;
+            if (a.format != vk::Format::eS8Uint) {
+                profile.loads += a.loadOp == vk::AttachmentLoadOp::eLoad;
+                profile.clears += a.loadOp == vk::AttachmentLoadOp::eClear;
+                profile.stores += a.storeOp == vk::AttachmentStoreOp::eStore;
+            }
+            if (stencil) {
+                profile.loads += a.stencilLoadOp == vk::AttachmentLoadOp::eLoad;
+                profile.clears += a.stencilLoadOp == vk::AttachmentLoadOp::eClear;
+                profile.stores += a.stencilStoreOp == vk::AttachmentStoreOp::eStore;
+            }
+        }
+        return profile;
+    }
+
     u32 RenderPassNode::AddAttachment(TextureView *view, GPU &gpu) {
         auto vkView{view->GetView()};
         auto attachment{std::find(attachments.begin(), attachments.end(), vkView)};

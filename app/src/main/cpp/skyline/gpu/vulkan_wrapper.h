@@ -22,6 +22,11 @@ namespace skyline::gpu::diagnostics {
         ~ScopedStage() { RecordStage(stage, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count())); }
         ScopedStage(const ScopedStage&) = delete;
     };
+    struct PassProfile {
+        uint32_t width{}, height{}, attachments{}, loads{}, clears{}, stores{};
+        bool operator==(const PassProfile &) const = default;
+    };
+    void RecordPassTiming(uint32_t ordinal, PassProfile profile, uint64_t ns);
     void WriteDriverInfo(const VkPhysicalDeviceProperties &properties, VkDriverId driverId, const char *driverName);
     void WriteFrameSample(const char *frameSample);
 }
