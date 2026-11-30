@@ -57,12 +57,20 @@ namespace skyline::gpu {
 
     void PresentationEngine::ChoreographerCallback(int64_t frameTimeNanos, PresentationEngine *engine) {
         // If the duration of this cycle deviates by ±0.5ms from the current refresh cycle duration then we reevaluate it
-        i64 cycleLength{frameTimeNanos - engine->lastChoreographerTime};
-        if (std::abs(cycleLength - engine->refreshCycleDuration) > (constant::NsInMillisecond / 2)) {
-            if (engine->window)
-                engine->window->perform(engine->window, NATIVE_WINDOW_GET_REFRESH_CYCLE_DURATION, &engine->refreshCycleDuration);
-            else
-                engine->refreshCycleDuration = cycleLength;
+        const i64 previous = engine->lastChoreographerTime.load(std::memory_order_relaxed);
+        const i64 cycleLength = frameTimeNanos - previous;
+        const i64 refresh = engine->refreshCycleDuration.load(std::memory_order_relaxed);
+        if (previous && std::abs(cycleLength - refresh) > (constant::NsInMillisecond / 2)) {
+            // Never block vsync on presentation or dereference a changing surface.
+            std::unique_lock lock{engine->mutex, std::try_to_lock};
+            if (lock.owns_lock() && engine->window) {
+                i64 measured{};
+                if (!engine->window->perform(engine->window, NATIVE_WINDOW_GET_REFRESH_CYCLE_DURATION, &measured) &&
+                    measured >= 2'000'000 && measured <= 50'000'000)
+                    engine->refreshCycleDuration.store(measured, std::memory_order_relaxed);
+            } else if (lock.owns_lock() && cycleLength >= 2'000'000 && cycleLength <= 50'000'000) {
+                engine->refreshCycleDuration.store(cycleLength, std::memory_order_relaxed);
+            }
         }
 
         // Record the current cycle's timestamp and signal the V-Sync event to notify the game that a frame has been displayed
@@ -108,7 +116,8 @@ namespace skyline::gpu {
             Clock::time_point windowBegin{};
             Clock::time_point previousEnd{};
             unsigned frames{};
-            double surface{}, guest{}, host{}, acquire{}, sync{}, copy{}, present{}, total{}, gap{}, maxInterval{};
+            double surface{}, guest{}, host{}, acquire{}, sync{}, copy{}, present{}, total{}, gap{}, maxInterval{}, presentSetup{}, presentLock{}, presentCall{};
+            unsigned nativePaced{};
         };
         // PresentFrame runs on the presentation thread; no locks or I/O per sample.
         static thread_local FrameStats stats;
@@ -203,15 +212,19 @@ namespace skyline::gpu {
             }
         }
 
-        if (frame.swapInterval) {
+        const bool nativePaced = *state.settings->nativeFifoPacing &&
+            !*state.settings->disableFrameThrottling && frame.swapInterval == 1 && !frame.timestamp;
+        if (frame.swapInterval && !nativePaced) {
+            const i64 refresh = refreshCycleDuration.load(std::memory_order_relaxed);
+            const i64 choreographerTime = lastChoreographerTime.load(std::memory_order_relaxed);
             // If we have a swap interval, we have to adjust the timestamp to emulate the swap interval
-            i64 lastFramePresentTime{util::AlignUpNpot(windowLastTimestamp, refreshCycleDuration)};
-            if (lastFramePresentTime > lastChoreographerTime)
+            i64 lastFramePresentTime{util::AlignUpNpot(windowLastTimestamp, refresh)};
+            if (lastFramePresentTime > choreographerTime)
                 // If the last frame was presented after the last choreographer callback, calculate the new frame's timestamp relative to it
-                timestamp = std::max(timestamp, lastFramePresentTime + (refreshCycleDuration * frame.swapInterval));
+                timestamp = std::max(timestamp, lastFramePresentTime + (refresh * frame.swapInterval));
             else
                 // If there has been a choreographer callback since the last frame, calculate the new frame's timestamp relative to it
-                timestamp = std::max(timestamp, lastChoreographerTime + (2 * refreshCycleDuration * frame.swapInterval));
+                timestamp = std::max(timestamp, choreographerTime + (2 * refresh * frame.swapInterval));
         }
 
         i64 lastTimestamp{std::exchange(windowLastTimestamp, timestamp)};
@@ -226,8 +239,11 @@ namespace skyline::gpu {
         if ((result = window->perform(window, NATIVE_WINDOW_GET_NEXT_FRAME_ID, &frameId)))
             throw exception("Retrieving the next frame's ID failed with {}", result);
 
+        const auto presentSetupDone = Clock::now();
+        auto presentLockDone = presentSetupDone;
         {
             std::scoped_lock queueLock{gpu.queueMutex};
+            presentLockDone = Clock::now();
             diagnostics::RecordCommand(diagnostics::Command::Present);
             std::ignore = gpu.vkQueue.presentKHR(vk::PresentInfoKHR{
                 .swapchainCount = 1,
@@ -250,6 +266,10 @@ namespace skyline::gpu {
         stats.sync += ms(syncReady - imageReady);
         stats.copy += ms(copyReady - syncReady);
         stats.present += ms(frameEnd - copyReady);
+        stats.presentSetup += ms(presentSetupDone - copyReady);
+        stats.presentLock += ms(presentLockDone - presentSetupDone);
+        stats.presentCall += ms(frameEnd - presentLockDone);
+        stats.nativePaced += nativePaced;
         stats.total += total;
         stats.gap += gap;
         stats.maxInterval = std::max(stats.maxInterval, gap + total);
@@ -258,11 +278,12 @@ namespace skyline::gpu {
             const double n = stats.frames;
             char sample[768];
             std::snprintf(sample, sizeof(sample),
-                "frames=%u submit_fps=%.2f size=%ux%u surface_ms=%.2f guest_fence_ms=%.2f host_setup_fence_ms=%.2f acquire_ms=%.2f sync_host_ms=%.2f copy_submit_ms=%.2f present_setup_queue_ms=%.2f total_ms=%.2f gap_ms=%.2f max_interval_ms=%.2f",
+                "frames=%u submit_fps=%.2f size=%ux%u surface_ms=%.2f guest_fence_ms=%.2f host_setup_fence_ms=%.2f acquire_ms=%.2f sync_host_ms=%.2f copy_submit_ms=%.2f present_setup_queue_ms=%.2f total_ms=%.2f gap_ms=%.2f max_interval_ms=%.2f present_setup_ms=%.2f present_lock_ms=%.2f present_call_ms=%.2f native_fifo_frames=%u",
                 stats.frames, n * 1000.0 / elapsed,
                 static_cast<unsigned>(texture->dimensions.width), static_cast<unsigned>(texture->dimensions.height),
                 stats.surface/n, stats.guest/n, stats.host/n, stats.acquire/n, stats.sync/n,
-                stats.copy/n, stats.present/n, stats.total/n, stats.gap/n, stats.maxInterval);
+                stats.copy/n, stats.present/n, stats.total/n, stats.gap/n, stats.maxInterval,
+                stats.presentSetup/n, stats.presentLock/n, stats.presentCall/n, stats.nativePaced);
             diagnostics::WriteFrameSample(sample, stats.frames);
             __android_log_write(ANDROID_LOG_INFO, "StratoFrame", sample);
             // Keep the last completion for the next window's inter-frame gap.
@@ -270,8 +291,8 @@ namespace skyline::gpu {
             stats.previousEnd = frameEnd;
         }
 
-        timestamp = (timestamp && !*state.settings->disableFrameThrottling) ? timestamp : getMonotonicNsNow(); // We tie FPS to the submission time rather than presentation timestamp, if we don't have the presentation timestamp available or if frame throttling is disabled as we want the maximum measured FPS to not be restricted to the refresh rate
-        if (frameTimestamp) {
+        timestamp = (timestamp > 0 && !*state.settings->disableFrameThrottling) ? timestamp : getMonotonicNsNow(); // We tie FPS to the submission time rather than presentation timestamp, if we don't have the presentation timestamp available or if frame throttling is disabled as we want the maximum measured FPS to not be restricted to the refresh rate
+        if (frameTimestamp && timestamp > frameTimestamp) {
             i64 sampleWeight{Fps ? Fps : 1}; //!< The weight of each sample in calculating the average, we want to roughly average the past second
 
             auto weightedAverage{[](auto weight, auto previousAverage, auto current) {

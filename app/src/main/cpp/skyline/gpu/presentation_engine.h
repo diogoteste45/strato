@@ -57,8 +57,8 @@ namespace skyline::gpu {
 
       private:
         ALooper *choreographerLooper{};
-        i64 lastChoreographerTime{}; //!< The timestamp of the last invocation of Choreographer::doFrame
-        i64 refreshCycleDuration{}; //!< The duration of a single refresh cycle for the display in nanoseconds
+        std::atomic<i64> lastChoreographerTime{}; //!< The timestamp of the last invocation of Choreographer::doFrame
+        std::atomic<i64> refreshCycleDuration{16'666'667}; //!< The duration of a single refresh cycle for the display in nanoseconds
         bool choreographerStop{}; //!< If the Choreographer thread should stop on the next ALooper_wake()
         std::thread choreographerThread; //!< A thread for signalling the V-Sync event and measure the refresh cycle duration using AChoreographer
 

@@ -52,6 +52,7 @@ class EmulationSettings private constructor(context : Context, prefName : String
     var useDirectMemoryImport by sharedPreferences(context, false, prefName = prefName)
     var forceMaxGpuClocks by sharedPreferences(context, false, prefName = prefName)
     var freeGuestTextureMemory by sharedPreferences(context, true, prefName = prefName)
+    var nativeFifoPacing by sharedPreferences(context, true, prefName = prefName)
     var selectiveUploadBarriers by sharedPreferences(context, true, prefName = prefName)
     var mergeFullClears by sharedPreferences(context, true, prefName = prefName)
     var useSynchronization2 by sharedPreferences(context, false, prefName = prefName)

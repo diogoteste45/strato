@@ -48,6 +48,7 @@ namespace skyline {
             forceMaxGpuClocks = ktSettings.GetBool("forceMaxGpuClocks");
             disableShaderCache = ktSettings.GetBool("disableShaderCache");
             freeGuestTextureMemory = ktSettings.GetBool("freeGuestTextureMemory");
+            nativeFifoPacing = ktSettings.GetBool("nativeFifoPacing");
             selectiveUploadBarriers = ktSettings.GetBool("selectiveUploadBarriers");
             mergeFullClears = ktSettings.GetBool("mergeFullClears");
             useSynchronization2 = ktSettings.GetBool("useSynchronization2");

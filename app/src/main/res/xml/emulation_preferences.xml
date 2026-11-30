@@ -148,6 +148,11 @@
             app:title="@string/free_guest_texture_memory" />
         <SwitchPreferenceCompat
             android:defaultValue="true"
+            android:summary="Let FIFO pace ordinary one-refresh frames without extra synthetic Android timestamps. Guest timestamps and longer swap intervals are preserved."
+            app:key="native_fifo_pacing"
+            app:title="Native FIFO pacing" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
             app:key="selective_upload_barriers"
             app:title="Selective upload barriers" />
         <SwitchPreferenceCompat
