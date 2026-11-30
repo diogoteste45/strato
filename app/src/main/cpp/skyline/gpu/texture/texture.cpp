@@ -639,15 +639,17 @@ namespace skyline::gpu {
         if (*gpu.state.settings->useMutableFormatList && gpu.traits.supportsImageFormatList &&
             (flags & vk::ImageCreateFlagBits::eMutableFormat) &&
             tiling == vk::ImageTiling::eOptimal && format->vkAspect == vk::ImageAspectFlagBits::eColor &&
-            !format->IsCompressed() &&
-            std::string_view(vk::compatibilityClass(format->vkFormat)) ==
-                std::string_view(vk::compatibilityClass(vk::Format::eR8G8B8A8Unorm))) {
-            const auto cls = std::string_view(vk::compatibilityClass(format->vkFormat));
-            for (int i = VK_FORMAT_R4G4_UNORM_PACK8; i <= VK_FORMAT_E5B9G9R9_UFLOAT_PACK32; ++i) {
-                auto candidate = static_cast<vk::Format>(i);
-                if (std::string_view(vk::compatibilityClass(candidate)) == cls)
-                    viewFormats.push_back(candidate);
-            }
+            !format->IsCompressed() && format->bpb == 4) {
+            // Vulkan's core 32-bit compatibility class. The pinned Vulkan-Hpp
+            // version does not provide compatibilityClass().
+            const auto appendRange = [&](VkFormat first, VkFormat last) {
+                for (int i = first; i <= last; ++i)
+                    viewFormats.push_back(static_cast<vk::Format>(i));
+            };
+            appendRange(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_SINT_PACK32);
+            appendRange(VK_FORMAT_R16G16_UNORM, VK_FORMAT_R16G16_SFLOAT);
+            appendRange(VK_FORMAT_R32_UINT, VK_FORMAT_R32_SFLOAT);
+            appendRange(VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_E5B9G9R9_UFLOAT_PACK32);
             if (!viewFormats.empty() &&
                 std::find(viewFormats.begin(), viewFormats.end(), format->vkFormat) != viewFormats.end()) {
                 formatList.viewFormatCount = static_cast<uint32_t>(viewFormats.size());
