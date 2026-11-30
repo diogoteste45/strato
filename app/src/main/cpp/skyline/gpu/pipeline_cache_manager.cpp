@@ -134,7 +134,7 @@ namespace skyline::gpu {
 
         PipelineCacheFileHeader header{};
         mainStream.read(reinterpret_cast<char *>(&header), sizeof(PipelineCacheFileHeader));
-        if (!stream || !header.IsValid())
+        if (!mainStream || !header.IsValid())
             throw exception("Pipeline cache main file corrupted at runtime!");
 
         return {std::move(mainStream), header.count};
