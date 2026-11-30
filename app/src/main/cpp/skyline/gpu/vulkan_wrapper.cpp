@@ -138,10 +138,20 @@ namespace skyline::gpu::diagnostics {
         realGipa = original;
         reportFile = reportPath;
         if (auto *f = std::fopen(reportFile.c_str(),"w")) {
-            std::fputs("Strato Vulkan wrapper v3: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; not GPU execution time.\n",f);
+            std::fputs("Strato Vulkan wrapper v4: direct core counters plus optional dispatch hooks; host timings, recorded commands and cumulative allocation traffic per sample; not GPU execution time.\n",f);
             std::fclose(f);
         }
         return &GetInstanceProcAddr;
+    }
+
+    void WriteDriverInfo(const VkPhysicalDeviceProperties &properties, VkDriverId driverId, const char *driverName) {
+        if (auto *f=std::fopen(reportFile.c_str(),"a")) {
+            std::fprintf(f,"driver device=%s name=%s id=%u vendor=0x%x device_id=0x%x api=%u.%u.%u version=0x%x\n",
+                properties.deviceName,driverName,static_cast<unsigned>(driverId),properties.vendorID,properties.deviceID,
+                VK_VERSION_MAJOR(properties.apiVersion),VK_VERSION_MINOR(properties.apiVersion),VK_VERSION_PATCH(properties.apiVersion),
+                properties.driverVersion);
+            std::fclose(f);
+        }
     }
 
     void RecordStage(Stage stage, uint64_t nanoseconds) {
@@ -179,10 +189,10 @@ namespace skyline::gpu::diagnostics {
                 (unsigned long long)ib,(unsigned long long)bb,(unsigned long long)rp,(unsigned long long)cp,
                 (unsigned long long)bl,(unsigned long long)su,(unsigned long long)pr,sn/1e6,pn/1e6,
                 (unsigned long long)gp,(unsigned long long)cm,pl/1e6,(unsigned long long)al,ab/1048576.0);
-            std::fprintf(f,"core draws=%llu indexed=%llu renderpasses=%llu full_barriers=%llu submits=%llu presents=%llu hook_active=%u\n",
+            std::fprintf(f,"core draws=%llu indexed=%llu renderpasses=%llu full_barriers=%llu submits=%llu presents=%llu hook_active=%u immutable_format_aliases=%llu\n",
                 (unsigned long long)core[0],(unsigned long long)core[1],(unsigned long long)core[2],
                 (unsigned long long)core[3],(unsigned long long)core[4],(unsigned long long)core[5],
-                static_cast<unsigned>(su!=0 || pr!=0 || d!=0 || ix!=0));
+                static_cast<unsigned>(su!=0 || pr!=0 || d!=0 || ix!=0), (unsigned long long)core[6]);
             const double n=stages.count ? stages.count : 1;
             std::fprintf(f,"copy_detail samples=%u dst_submit_ms=%.3f src_submit_ms=%.3f backing_ms=%.3f dst_fence_ms=%.3f semaphore_wait_ms=%.3f scheduler_ms=%.3f finish_ms=%.3f\n",
                 stages.count, stages.dstSubmit/n,stages.srcSubmit/n,stages.backing/n,stages.dstFence/n,

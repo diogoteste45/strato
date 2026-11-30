@@ -314,6 +314,13 @@ namespace skyline::gpu {
         if (!traits.supportsGlobalPriority)
             queueCreateInfo.unlink<vk::DeviceQueueGlobalPriorityCreateInfoEXT>();
 
+        {
+            const auto &properties = deviceProperties2.get<vk::PhysicalDeviceProperties2>().properties;
+            const auto &driver = deviceProperties2.get<vk::PhysicalDeviceDriverProperties>();
+            diagnostics::WriteDriverInfo(static_cast<const VkPhysicalDeviceProperties &>(properties),
+                static_cast<VkDriverId>(driver.driverID), driver.driverName.data());
+        }
+
         if (AsyncLogger::CheckLogLevel(AsyncLogger::LogLevel::Info)) {
             std::string extensionString;
             for (const auto &extension : deviceExtensions)

@@ -8,7 +8,7 @@
 namespace skyline::gpu::diagnostics {
     // Strato uses one Vulkan device per emulation process.
     PFN_vkGetInstanceProcAddr Install(PFN_vkGetInstanceProcAddr original, const std::string &reportPath);
-    enum class Command : unsigned { Draw, Indexed, RenderPass, Barrier, Submit, Present, Count };
+    enum class Command : unsigned { Draw, Indexed, RenderPass, Barrier, Submit, Present, FormatAlias, Count };
     void RecordCommand(Command command, uint64_t count = 1);
     void RecordCopyStages(double destinationSubmit, double sourceSubmit, double backing, double destinationFence,
                           double semaphoreWait, double scheduler, double finish);
@@ -22,5 +22,6 @@ namespace skyline::gpu::diagnostics {
         ~ScopedStage() { RecordStage(stage, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count())); }
         ScopedStage(const ScopedStage&) = delete;
     };
+    void WriteDriverInfo(const VkPhysicalDeviceProperties &properties, VkDriverId driverId, const char *driverName);
     void WriteFrameSample(const char *frameSample);
 }
