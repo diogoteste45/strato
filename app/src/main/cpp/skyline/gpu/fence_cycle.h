@@ -149,7 +149,7 @@ namespace skyline::gpu {
 
             std::unique_lock lock{mutex};
 
-            submitCondition.wait(lock, [&] { return submitted; });
+            submitCondition.wait(lock, [&] { return submitted.load(std::memory_order_acquire); });
 
             if (signalled.test(std::memory_order_relaxed)) {
                 if (shouldDestroy)
