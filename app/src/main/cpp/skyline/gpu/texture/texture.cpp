@@ -878,12 +878,6 @@ namespace skyline::gpu {
         if (!pFormat || pFormat == guest->format)
             pFormat = format; // We want to use the texture's format if it isn't supplied or if the requested format matches the guest format then we want to use the host format just in case it is host incompatible and the host format differs from the guest format
 
-        auto viewFormat{pFormat->vkFormat}, textureFormat{format->vkFormat};
-        if (!(flags & vk::ImageCreateFlagBits::eMutableFormat) && viewFormat != textureFormat)
-            diagnostics::RecordCommand(diagnostics::Command::FormatAlias);
-        if (gpu.traits.quirks.vkImageMutableFormatCostly && viewFormat != textureFormat && (!gpu.traits.quirks.adrenoRelaxedFormatAliasing || !texture::IsAdrenoAliasCompatible(viewFormat, textureFormat)))
-            LOGW("Creating a view of a texture with a different format without mutable format: {} - {}", vk::to_string(viewFormat), vk::to_string(textureFormat));
-
         if ((pFormat->vkAspect & format->vkAspect) == vk::ImageAspectFlagBits{}) {
             pFormat = format; // If the requested format doesn't share any aspects then fallback to the texture's format in the hope it's more likely to function
             range.aspectMask = format->Aspect(mapping.r == vk::ComponentSwizzle::eR);
@@ -895,6 +889,19 @@ namespace skyline::gpu {
             pFormat = format;
             mapping = vk::ComponentMapping{};
         }
+
+        // Count the actual requested host view after the aspect and BGRA
+        // workarounds, not guest requests that were already made compatible.
+        auto viewFormat{pFormat->vkFormat}, textureFormat{format->vkFormat};
+        if (viewFormat != textureFormat) {
+            if (!(flags & vk::ImageCreateFlagBits::eMutableFormat))
+                diagnostics::RecordCommand(diagnostics::Command::FormatAlias);
+            else
+                diagnostics::RecordCommand(diagnostics::Command::MutableFormatAlias);
+        }
+        if (!(flags & vk::ImageCreateFlagBits::eMutableFormat) && viewFormat != textureFormat &&
+            (!gpu.traits.quirks.adrenoRelaxedFormatAliasing || !texture::IsAdrenoAliasCompatible(viewFormat, textureFormat)))
+            LOGW("Creating a view of a texture with a different format without mutable format: {} - {}", vk::to_string(viewFormat), vk::to_string(textureFormat));
 
         return std::make_shared<TextureView>(shared_from_this(), type, range, pFormat, mapping);
     }
