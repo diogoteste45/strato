@@ -2,6 +2,9 @@
 // Copyright © 2021 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <chrono>
+#ifdef STRATO_PIN_RECORD_THREAD
+#include <common/performance_affinity.h>
+#endif
 #include <condition_variable>
 #include <mutex>
 #include <range/v3/view.hpp>
@@ -197,6 +200,9 @@ namespace skyline::gpu::interconnect {
         if (int result{pthread_setname_np(pthread_self(), "Sky-CmdRecord")})
             LOGW("Failed to set the thread name: {}", strerror(result));
         AsyncLogger::UpdateTag();
+#ifdef STRATO_PIN_RECORD_THREAD
+        LOGI("Experimental recording affinity applied: {}", performance::PreferFastAllowedCores());
+#endif
 
         try {
             incoming.Process([this, renderDocApi, &gpu](Slot *slot) {
