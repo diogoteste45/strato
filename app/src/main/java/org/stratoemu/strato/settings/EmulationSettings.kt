@@ -56,6 +56,7 @@ class EmulationSettings private constructor(context : Context, prefName : String
     var mergeFullClears by sharedPreferences(context, true, prefName = prefName)
     var useSynchronization2 by sharedPreferences(context, false, prefName = prefName)
     var recordThreadAffinity by sharedPreferences(context, false, prefName = prefName)
+    var reportAndroidGameState by sharedPreferences(context, false, prefName = prefName)
     var recordPerformanceHint by sharedPreferences(context, false, prefName = prefName)
     var sampleRenderPasses by sharedPreferences(context, true, prefName = prefName)
     var useMutableFormatList by sharedPreferences(context, false, prefName = prefName)

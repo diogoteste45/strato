@@ -161,6 +161,11 @@
             app:title="Recording thread affinity (experimental)" />
         <SwitchPreferenceCompat
             android:defaultValue="false"
+            android:summary="Report active emulation to the Android game service; the OS chooses its performance mode."
+            app:key="report_android_game_state"
+            app:title="Android Game State (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
             android:summary="Use Android performance hints for the recording thread if supported. Restart emulation."
             app:key="record_performance_hint"
             app:title="Android performance hints (experimental)" />

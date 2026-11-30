@@ -4,6 +4,7 @@
 
 #include <gpu/interconnect/command_executor.h>
 #include <gpu/vulkan_wrapper.h>
+#include <common/settings.h>
 #include <gpu/interconnect/conversion/quads.h>
 #include <gpu/interconnect/common/state_updater.h>
 #include <soc/gm20b/channel.h>
